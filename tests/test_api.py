@@ -66,11 +66,12 @@ class FakeResponse:
         *,
         chunks: tuple[bytes, ...] = (),
         content_type: str = "application/json",
+        headers: dict[str, str] | None = None,
     ) -> None:
         self.status = status
         self._payload = payload or {}
         self.content = FakeContent(chunks)
-        self.headers = {"Content-Type": content_type}
+        self.headers = {"Content-Type": content_type, **(headers or {})}
         self.released = False
 
     async def json(self, *, content_type: Any = None) -> dict[str, Any]:
@@ -136,6 +137,50 @@ async def test_create_session_uses_picker_limit_and_parses_polling() -> None:
     assert web.requests[0]["json"] == {"pickingConfig": {"maxItemCount": "2000"}}
     assert UUID(web.requests[0]["params"]["requestId"]).version == 4
     assert web.requests[0]["headers"]["Authorization"] == "Bearer secret-access-token"
+
+
+@pytest.mark.asyncio
+async def test_completed_session_may_omit_picker_uri() -> None:
+    """Google removes the one-time Picker URI after the user selects media."""
+    web = FakeWebSession(
+        FakeResponse(
+            200,
+            {
+                "id": "session_complete",
+                "expireTime": "2026-09-01T10:00:00Z",
+                "mediaItemsSet": True,
+                "pickingConfig": {"maxItemCount": "2000"},
+            },
+        )
+    )
+
+    session = await GooglePhotosPickerClient(FakeOAuth(), web).async_get_session(
+        "session_complete"
+    )
+
+    assert session.media_items_set is True
+    assert session.picker_uri is None
+    assert session.polling is None
+
+
+@pytest.mark.asyncio
+async def test_unfinished_session_still_requires_picker_uri() -> None:
+    """An unfinished session without a Picker destination is malformed."""
+    web = FakeWebSession(
+        FakeResponse(
+            200,
+            {
+                "id": "session_unfinished",
+                "expireTime": "2026-09-01T10:00:00Z",
+                "mediaItemsSet": False,
+            },
+        )
+    )
+
+    with pytest.raises(ApiError, match="invalid session"):
+        await GooglePhotosPickerClient(FakeOAuth(), web).async_get_session(
+            "session_unfinished"
+        )
 
 
 @pytest.mark.asyncio
@@ -228,6 +273,70 @@ async def test_video_must_be_ready_before_download(tmp_path: Path) -> None:
             raw_to_item(raw), tmp_path / "video.part"
         )
     assert web.requests == []
+
+
+@pytest.mark.asyncio
+async def test_video_with_unspecified_status_attempts_download(tmp_path: Path) -> None:
+    """Picker may omit the optional status; the media endpoint is authoritative."""
+    raw = raw_item("unspecified-video", kind="VIDEO")
+    del raw["mediaFile"]["mediaFileMetadata"]["videoMetadata"]["processingStatus"]
+    web = FakeWebSession(
+        FakeResponse(200, chunks=(b"video-bytes",), content_type="video/mp4")
+    )
+    target = tmp_path / "video.part"
+
+    mime = await GooglePhotosPickerClient(FakeOAuth(), web).async_download(
+        raw_to_item(raw), target
+    )
+
+    assert mime == "video/mp4"
+    assert target.read_bytes() == b"video-bytes"
+    assert web.requests[0]["url"].endswith("=dv")
+
+
+@pytest.mark.asyncio
+async def test_video_download_follows_safe_redirect_without_forwarding_token(
+    tmp_path: Path,
+) -> None:
+    """The =dv endpoint redirects, but a cross-origin target gets no bearer token."""
+    web = FakeWebSession(
+        FakeResponse(
+            302,
+            headers={
+                "Location": (
+                    "https://video-downloads.googleusercontent.com/file.mp4?signature=ok"
+                )
+            },
+        ),
+        FakeResponse(200, chunks=(b"video-bytes",), content_type="video/mp4"),
+    )
+    target = tmp_path / "video.part"
+
+    mime = await GooglePhotosPickerClient(FakeOAuth(), web).async_download(
+        raw_to_item(raw_item("redirected", kind="VIDEO")), target
+    )
+
+    assert mime == "video/mp4"
+    assert target.read_bytes() == b"video-bytes"
+    assert web.requests[0]["headers"]["Authorization"] == "Bearer secret-access-token"
+    assert "Authorization" not in web.requests[1]["headers"]
+    assert web.requests[1]["allow_redirects"] is False
+
+
+@pytest.mark.asyncio
+async def test_media_redirect_to_untrusted_host_is_rejected(tmp_path: Path) -> None:
+    """Google media redirects cannot turn the importer into an SSRF client."""
+    web = FakeWebSession(
+        FakeResponse(302, headers={"Location": "http://192.0.2.1/private"})
+    )
+    target = tmp_path / "video.part"
+
+    with pytest.raises(ApiError, match="unsafe media download URL"):
+        await GooglePhotosPickerClient(FakeOAuth(), web).async_download(
+            raw_to_item(raw_item("unsafe-redirect", kind="VIDEO")), target
+        )
+
+    assert not target.exists()
 
 
 def raw_to_item(raw: dict[str, Any]):

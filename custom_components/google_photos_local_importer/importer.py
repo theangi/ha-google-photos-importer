@@ -454,15 +454,14 @@ class ImportManager:
             await self._async_cleanup_failed_item(stage, final_path, finalized_new)
             raise
         except Exception as err:
-            _LOGGER.warning(
-                "A selected Google Photos item failed: %s", type(err).__name__
-            )
+            error_label = _safe_item_error(err)
+            _LOGGER.warning("A selected Google Photos item failed: %s", error_label)
             await self._async_cleanup_failed_item(stage, final_path, finalized_new)
             await self._database.async_update_import_item(
                 session_id,
                 item.google_id,
                 "failed",
-                type(err).__name__,
+                error_label,
             )
             return "failed"
 
@@ -532,3 +531,10 @@ def _row_int(row: dict[str, object], key: str) -> int:
     if isinstance(value, (int, float, str)):
         return int(value)
     return 0
+
+
+def _safe_item_error(err: Exception) -> str:
+    """Keep actionable API detail without logging item identifiers or paths."""
+    if isinstance(err, ApiError) and str(err):
+        return f"{type(err).__name__}: {err}"[:256]
+    return type(err).__name__

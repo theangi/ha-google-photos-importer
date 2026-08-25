@@ -321,10 +321,12 @@ class ImporterOptionsFlow(OptionsFlow):
                 ),
                 errors={"base": "import_already_running"},
             )
+        picker_uri = session.picker_uri
+        assert picker_uri is not None  # Enforced by async_create_session.
         return self.async_show_form(
             step_id="picker_ready",
             data_schema=vol.Schema({}),
-            description_placeholders={"picker_uri": session.picker_uri},
+            description_placeholders={"picker_uri": picker_uri},
         )
 
     async def async_step_picker_ready(

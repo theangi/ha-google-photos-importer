@@ -8,7 +8,7 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 from uuid import uuid4
 
 from aiohttp import ClientError, ClientResponse, ClientSession
@@ -36,6 +36,8 @@ _GOOGLE_MEDIA_HOST_SUFFIXES = (
     ".googleusercontent.com",
     ".googleapis.com",
 )
+_MEDIA_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+_MAX_MEDIA_REDIRECTS = 5
 
 
 class GooglePhotosPickerClient:
@@ -63,7 +65,7 @@ class GooglePhotosPickerClient:
             params={"requestId": str(uuid4())},
             json=payload,
         )
-        return _parse_session(response)
+        return _parse_session(response, require_picker_uri=True)
 
     async def async_get_session(self, session_id: str) -> PickingSession:
         """Get the current state and server polling guidance."""
@@ -117,8 +119,8 @@ class GooglePhotosPickerClient:
             metadata = item.raw.get("mediaFile", {}).get("mediaFileMetadata", {})
             video_metadata = metadata.get("videoMetadata", {})
             processing_status = video_metadata.get("processingStatus")
-            if processing_status != "READY":
-                status_label = str(processing_status or "UNSPECIFIED").lower()
+            if processing_status in {"PROCESSING", "FAILED"}:
+                status_label = str(processing_status).lower()
                 raise ApiError(f"Selected video is not downloadable ({status_label})")
         suffix = "=d" if item.kind is MediaKind.PHOTO else "=dv"
         url = f"{item.base_url}{suffix}"
@@ -196,11 +198,12 @@ class GooglePhotosPickerClient:
             headers = dict(base_headers)
             headers["Authorization"] = f"Bearer {access_token}"
             try:
-                response = await self._websession.request(
+                response = await self._async_request_with_media_redirects(
                     method,
                     url,
-                    headers=headers,
-                    **kwargs,
+                    headers,
+                    kwargs,
+                    follow_redirects=absolute_url,
                 )
             except ClientError as err:
                 if attempt + 1 >= attempts:
@@ -227,14 +230,65 @@ class GooglePhotosPickerClient:
             )
         raise ApiError("Google Photos Picker request exhausted retries")
 
+    async def _async_request_with_media_redirects(
+        self,
+        method: str,
+        url: str,
+        headers: dict[str, str],
+        kwargs: dict[str, Any],
+        *,
+        follow_redirects: bool,
+    ) -> ClientResponse:
+        """Follow only validated media redirects and isolate OAuth credentials."""
+        current_url = url
+        request_headers = dict(headers)
+        redirects = 0
+        while True:
+            response = await self._websession.request(
+                method,
+                current_url,
+                headers=dict(request_headers),
+                **kwargs,
+            )
+            if not (
+                follow_redirects
+                and method == "GET"
+                and response.status in _MEDIA_REDIRECT_STATUSES
+            ):
+                return response
 
-def _parse_session(payload: dict[str, Any]) -> PickingSession:
+            location = response.headers.get("Location")
+            response.release()
+            redirects += 1
+            if location is None or redirects > _MAX_MEDIA_REDIRECTS:
+                raise ApiError("Google media download returned an invalid redirect")
+
+            next_url = urljoin(current_url, location)
+            _validate_google_media_url(next_url, allow_query=True)
+            if _origin(next_url) != _origin(current_url):
+                # Match aiohttp's credential isolation: a cross-origin redirect
+                # never receives the Picker bearer token. Google's target is a
+                # signed media URL and does not need that credential.
+                request_headers.pop("Authorization", None)
+            current_url = next_url
+
+
+def _parse_session(
+    payload: dict[str, Any], *, require_picker_uri: bool = False
+) -> PickingSession:
+    media_items_set = bool(payload.get("mediaItemsSet", False))
     try:
         session_id = str(payload["id"])
-        picker_uri = str(payload["pickerUri"])
         expire_time = _parse_datetime(str(payload["expireTime"]))
         _safe_identifier(session_id)
-        _validate_picker_uri(picker_uri)
+        raw_picker_uri = payload.get("pickerUri")
+        if raw_picker_uri is None:
+            if require_picker_uri or not media_items_set:
+                raise KeyError("pickerUri")
+            picker_uri = None
+        else:
+            picker_uri = str(raw_picker_uri)
+            _validate_picker_uri(picker_uri)
     except (KeyError, TypeError, ValueError) as err:
         raise ApiError("Picker returned an invalid session") from err
     polling_raw = payload.get("pollingConfig")
@@ -251,7 +305,7 @@ def _parse_session(payload: dict[str, Any]) -> PickingSession:
         session_id=session_id,
         picker_uri=picker_uri,
         expire_time=expire_time,
-        media_items_set=bool(payload.get("mediaItemsSet", False)),
+        media_items_set=media_items_set,
         polling=polling,
     )
 
@@ -318,7 +372,7 @@ def _safe_identifier(value: str) -> str:
     return value
 
 
-def _validate_google_media_url(value: str) -> None:
+def _validate_google_media_url(value: str, *, allow_query: bool = False) -> None:
     parsed = urlparse(value)
     host = (parsed.hostname or "").lower()
     try:
@@ -330,7 +384,7 @@ def _validate_google_media_url(value: str) -> None:
         or parsed.username is not None
         or parsed.password is not None
         or port not in {None, 443}
-        or bool(parsed.query)
+        or (bool(parsed.query) and not allow_query)
         or bool(parsed.fragment)
         or not any(
             host == suffix[1:] or host.endswith(suffix)
@@ -338,6 +392,16 @@ def _validate_google_media_url(value: str) -> None:
         )
     ):
         raise ApiError("Picker returned an unsafe media download URL")
+
+
+def _origin(value: str) -> tuple[str, str, int]:
+    """Return the normalized origin used for redirect credential isolation."""
+    parsed = urlparse(value)
+    return (
+        parsed.scheme.lower(),
+        (parsed.hostname or "").lower(),
+        parsed.port or 443,
+    )
 
 
 def _validate_picker_uri(value: str) -> None:

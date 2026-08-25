@@ -16,8 +16,12 @@ from custom_components.google_photos_local_importer.const import (
     MediaKind,
 )
 from custom_components.google_photos_local_importer.database import LibraryDatabase
-from custom_components.google_photos_local_importer.importer import ImportManager
+from custom_components.google_photos_local_importer.importer import (
+    ImportManager,
+    _safe_item_error,
+)
 from custom_components.google_photos_local_importer.models import (
+    ApiError,
     AuthenticationError,
     PickedMediaItem,
     PickingSession,
@@ -264,3 +268,11 @@ async def test_unpersisted_picker_session_is_deleted(hass, tmp_path: Path) -> No
 
 async def _noop() -> None:
     """Async no-op callback for shutdown behavior."""
+
+
+def test_api_item_error_keeps_safe_reason() -> None:
+    """Per-item diagnostics retain the HTTP class without media identifiers."""
+    assert _safe_item_error(ApiError("Google media request failed with HTTP 302")) == (
+        "ApiError: Google media request failed with HTTP 302"
+    )
+    assert _safe_item_error(OSError("/private/photo.jpg")) == "OSError"

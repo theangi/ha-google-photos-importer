@@ -56,7 +56,7 @@ class PickingSession:
     """Google Photos Picker session."""
 
     session_id: str
-    picker_uri: str
+    picker_uri: str | None
     expire_time: datetime
     media_items_set: bool
     polling: PollingConfig | None
