@@ -1,0 +1,123 @@
+{
+  "title": "Google Photos Local Importer",
+  "application_credentials": {
+    "description": "Create an OAuth Web application in [Google Cloud Console]({console_url}), enable Google Photos Picker API, and use your Home Assistant OAuth callback URL as an authorized redirect URI."
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose local media storage",
+        "description": "Only photos and videos you explicitly choose in the official Google Photos Picker will be accessed. They are downloaded to this Home Assistant media directory and retained as unencrypted local copies until you explicitly delete them. This integration never uploads or shares them and requests only the read-only Picker scope. See the [privacy and deletion notice]({privacy_url}). Submit to continue to Google OAuth.",
+        "data": {"media_dir": "Media directory", "root_folder": "Root folder"}
+      },
+      "reauth_confirm": {
+        "title": "Reconnect Google Photos Picker",
+        "description": "Continue to Google OAuth to renew the minimum read-only Picker permission. Existing local media remains in Home Assistant and is not uploaded or shared."
+      }
+    },
+    "error": {"invalid_folder": "Choose a safe relative folder name."},
+    "abort": {
+      "single_instance_allowed": "Only one local photo library can be configured.",
+      "media_source_unavailable": "Home Assistant has no configured media directory.",
+      "reauth_successful": "Google authentication was renewed successfully."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {"menu_options": {"settings": "History and importer settings", "import_media": "Import from Google Photos"}},
+      "settings": {
+        "title": "History and importer settings",
+        "data": {
+          "history_mode": "History mode",
+          "custom_window_days": "Custom half-window (days)",
+          "minimum_photos": "Minimum photos",
+          "max_window_days": "Maximum half-window (days)",
+          "auto_expand_window": "Expand sparse windows automatically",
+          "include_current_year": "Include current year",
+          "year_filter": "Years to include",
+          "exact_years_ago": "Exact years ago (comma separated)",
+          "fallback_mode": "Sparse-result fallback",
+          "download_concurrency": "Parallel downloads",
+          "album_slideshow_entry_ids": "Album Slideshow refresh button entity IDs"
+        }
+      },
+      "import_media": {
+        "title": "Import from Google Photos",
+        "description": "This creates an official Picker session. Only media you explicitly select is downloaded and retained as an unencrypted local copy until you delete it.",
+        "data": {"import_destination": "Destination collection"}
+      },
+      "picker_ready": {"title": "Picker session ready", "description": "[Open the official Google Photos Picker]({picker_uri}), choose media, and press Done. The import continues in the background; this dialog can be closed."}
+    },
+    "error": {
+      "invalid_history_options": "Check the year offsets and ensure the maximum window is not smaller than the custom window.",
+      "import_already_running": "An import is already active."
+    }
+  },
+  "selector": {
+    "history_mode": {
+      "options": {
+        "same_day": "Same day",
+        "3_days": "Plus or minus 3 days",
+        "7_days": "Plus or minus 7 days",
+        "14_days": "Plus or minus 14 days",
+        "custom_days": "Custom day window",
+        "same_calendar_week": "Same ISO calendar week"
+      }
+    },
+    "year_filter": {
+      "options": {
+        "all_previous_years": "All previous years",
+        "last_3_years": "Last 3 years",
+        "last_5_years": "Last 5 years",
+        "last_10_years": "Last 10 years",
+        "exact_years_ago": "Exact years ago"
+      }
+    },
+    "fallback_mode": {
+      "options": {
+        "normal_collection": "Fill from normal collection",
+        "no_fallback": "No fallback"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "import_media": {"name": "Import from Google Photos"},
+      "refresh_on_this_week": {"name": "Refresh On This Week"},
+      "rebuild_views": {"name": "Rebuild local views"},
+      "cancel_import": {"name": "Cancel import"}
+    },
+    "select": {
+      "import_destination": {"name": "Import destination"},
+      "history_mode": {"name": "History mode"},
+      "year_filter": {"name": "History year filter"},
+      "fallback_mode": {"name": "History fallback"}
+    },
+    "number": {
+      "history_window_days": {"name": "History window days"},
+      "history_minimum_photos": {"name": "History minimum photos"},
+      "history_max_window_days": {"name": "History maximum window days"}
+    },
+    "switch": {
+      "history_auto_expand": {"name": "History auto expand"},
+      "history_include_current_year": {"name": "History include current year"}
+    },
+    "text": {"history_exact_years_ago": {"name": "History exact years ago"}},
+    "sensor": {
+      "import_status": {"name": "Import status"},
+      "last_import": {"name": "Last import"},
+      "last_import_count": {"name": "Last import count"},
+      "local_photo_count": {"name": "Local photo count"},
+      "local_video_count": {"name": "Local video count"},
+      "local_storage_size": {"name": "Local storage size"},
+      "on_this_week_count": {"name": "On This Week count"},
+      "on_this_week_years": {"name": "On This Week years"},
+      "on_this_week_window": {"name": "On This Week window"}
+    }
+  },
+  "exceptions": {
+    "unknown_collection": {
+      "message": "The collection {collection} does not exist."
+    }
+  }
+}

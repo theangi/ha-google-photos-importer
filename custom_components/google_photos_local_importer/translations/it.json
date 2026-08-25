@@ -1,0 +1,123 @@
+{
+  "title": "Importatore locale Google Foto",
+  "application_credentials": {
+    "description": "Crea un'applicazione OAuth Web nella [Google Cloud Console]({console_url}), abilita la Google Photos Picker API e usa l'URL di callback OAuth di Home Assistant come URI di reindirizzamento autorizzato."
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Scegli l'archivio multimediale locale",
+        "description": "Saranno lette soltanto le foto e i video che scegli esplicitamente nel Picker ufficiale di Google Foto. Verranno scaricati in questa directory media di Home Assistant e conservati come copie locali non cifrate finché non li elimini esplicitamente. L'integrazione non li carica né li condivide e richiede soltanto lo scope Picker di sola lettura. Consulta l'[informativa privacy e cancellazione]({privacy_url}). Invia per continuare con OAuth Google.",
+        "data": {"media_dir": "Directory media", "root_folder": "Cartella principale"}
+      },
+      "reauth_confirm": {
+        "title": "Riconnetti Google Photos Picker",
+        "description": "Continua con OAuth Google per rinnovare il permesso minimo Picker di sola lettura. I media locali esistenti restano in Home Assistant e non vengono caricati né condivisi."
+      }
+    },
+    "error": {"invalid_folder": "Scegli un nome di cartella relativo e sicuro."},
+    "abort": {
+      "single_instance_allowed": "È possibile configurare una sola libreria fotografica locale.",
+      "media_source_unavailable": "Home Assistant non ha una directory media configurata.",
+      "reauth_successful": "L'autenticazione Google è stata rinnovata."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {"menu_options": {"settings": "Impostazioni cronologia e importazione", "import_media": "Importa da Google Foto"}},
+      "settings": {
+        "title": "Impostazioni cronologia e importazione",
+        "data": {
+          "history_mode": "Modalità cronologia",
+          "custom_window_days": "Semi-finestra personalizzata (giorni)",
+          "minimum_photos": "Numero minimo di foto",
+          "max_window_days": "Semi-finestra massima (giorni)",
+          "auto_expand_window": "Espandi automaticamente le finestre con poche foto",
+          "include_current_year": "Includi l'anno corrente",
+          "year_filter": "Anni da includere",
+          "exact_years_ago": "Anni fa esatti (separati da virgola)",
+          "fallback_mode": "Fallback per pochi risultati",
+          "download_concurrency": "Download paralleli",
+          "album_slideshow_entry_ids": "Entity ID dei pulsanti di refresh Album Slideshow"
+        }
+      },
+      "import_media": {
+        "title": "Importa da Google Foto",
+        "description": "Verrà creata una sessione Picker ufficiale. Soltanto i media che selezioni esplicitamente saranno scaricati e conservati come copie locali non cifrate finché non li elimini.",
+        "data": {"import_destination": "Raccolta di destinazione"}
+      },
+      "picker_ready": {"title": "Sessione Picker pronta", "description": "[Apri il Picker ufficiale Google Foto]({picker_uri}), scegli i contenuti e premi Fine. L'importazione continua in background; puoi chiudere questa finestra."}
+    },
+    "error": {
+      "invalid_history_options": "Controlla gli anni e verifica che la finestra massima non sia inferiore a quella personalizzata.",
+      "import_already_running": "È già attiva un'importazione."
+    }
+  },
+  "selector": {
+    "history_mode": {
+      "options": {
+        "same_day": "Stesso giorno",
+        "3_days": "Più o meno 3 giorni",
+        "7_days": "Più o meno 7 giorni",
+        "14_days": "Più o meno 14 giorni",
+        "custom_days": "Finestra personalizzata",
+        "same_calendar_week": "Stessa settimana ISO"
+      }
+    },
+    "year_filter": {
+      "options": {
+        "all_previous_years": "Tutti gli anni precedenti",
+        "last_3_years": "Ultimi 3 anni",
+        "last_5_years": "Ultimi 5 anni",
+        "last_10_years": "Ultimi 10 anni",
+        "exact_years_ago": "Anni fa esatti"
+      }
+    },
+    "fallback_mode": {
+      "options": {
+        "normal_collection": "Completa dalla raccolta normale",
+        "no_fallback": "Nessun fallback"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "import_media": {"name": "Importa da Google Foto"},
+      "refresh_on_this_week": {"name": "Aggiorna In questa settimana"},
+      "rebuild_views": {"name": "Rigenera viste locali"},
+      "cancel_import": {"name": "Annulla importazione"}
+    },
+    "select": {
+      "import_destination": {"name": "Destinazione importazione"},
+      "history_mode": {"name": "Modalità cronologia"},
+      "year_filter": {"name": "Filtro anni cronologia"},
+      "fallback_mode": {"name": "Fallback cronologia"}
+    },
+    "number": {
+      "history_window_days": {"name": "Giorni finestra cronologia"},
+      "history_minimum_photos": {"name": "Foto minime cronologia"},
+      "history_max_window_days": {"name": "Finestra massima cronologia"}
+    },
+    "switch": {
+      "history_auto_expand": {"name": "Espansione automatica cronologia"},
+      "history_include_current_year": {"name": "Includi anno corrente"}
+    },
+    "text": {"history_exact_years_ago": {"name": "Anni fa esatti"}},
+    "sensor": {
+      "import_status": {"name": "Stato importazione"},
+      "last_import": {"name": "Ultima importazione"},
+      "last_import_count": {"name": "Elementi ultima importazione"},
+      "local_photo_count": {"name": "Foto locali"},
+      "local_video_count": {"name": "Video locali"},
+      "local_storage_size": {"name": "Spazio archivio locale"},
+      "on_this_week_count": {"name": "Foto In questa settimana"},
+      "on_this_week_years": {"name": "Anni In questa settimana"},
+      "on_this_week_window": {"name": "Finestra In questa settimana"}
+    }
+  },
+  "exceptions": {
+    "unknown_collection": {
+      "message": "La raccolta {collection} non esiste."
+    }
+  }
+}

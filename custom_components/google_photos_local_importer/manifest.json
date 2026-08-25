@@ -1,0 +1,15 @@
+{
+  "domain": "google_photos_local_importer",
+  "name": "Google Photos Local Importer",
+  "after_dependencies": ["album_slideshow"],
+  "codeowners": ["@theangi"],
+  "config_flow": true,
+  "dependencies": ["application_credentials"],
+  "documentation": "https://github.com/theangi/ha-google-photos-importer",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/theangi/ha-google-photos-importer/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

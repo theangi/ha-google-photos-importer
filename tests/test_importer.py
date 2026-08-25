@@ -1,0 +1,266 @@
+"""End-to-end import state-machine tests with the real DB and storage."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+from PIL import Image
+
+from custom_components.google_photos_local_importer.const import (
+    ImportState,
+    MediaKind,
+)
+from custom_components.google_photos_local_importer.database import LibraryDatabase
+from custom_components.google_photos_local_importer.importer import ImportManager
+from custom_components.google_photos_local_importer.models import (
+    AuthenticationError,
+    PickedMediaItem,
+    PickingSession,
+    PollingConfig,
+)
+from custom_components.google_photos_local_importer.storage import MediaStorage
+
+
+class ReadyApi:
+    """Picker stand-in returning one ready JPEG in each session."""
+
+    def __init__(self) -> None:
+        self.session_number = 0
+        self.deleted: list[str] = []
+        self.item = PickedMediaItem(
+            google_id="persistent-google-id",
+            create_time=datetime(2020, 8, 24, 10, tzinfo=UTC),
+            kind=MediaKind.PHOTO,
+            base_url="https://lh3.googleusercontent.com/test",
+            mime_type="image/jpeg",
+            filename="family.jpg",
+            width=24,
+            height=16,
+            raw={},
+        )
+
+    async def async_create_session(self) -> PickingSession:
+        """Return a session that is immediately ready to list."""
+        self.session_number += 1
+        return PickingSession(
+            session_id=f"session_{self.session_number}",
+            picker_uri=f"https://photos.google.com/picker/{self.session_number}",
+            expire_time=datetime.now(UTC) + timedelta(minutes=30),
+            media_items_set=True,
+            polling=None,
+        )
+
+    async def async_list_media_items(self, _session_id: str) -> list[PickedMediaItem]:
+        """Return the same persistent Google item across sessions."""
+        return [self.item]
+
+    async def async_download(self, _item: PickedMediaItem, target: Path) -> str:
+        """Write a valid tiny JPEG to the allocated stage path."""
+        await asyncio.to_thread(
+            Image.new("RGB", (24, 16), "green").save,
+            target,
+            "JPEG",
+        )
+        return "image/jpeg"
+
+    async def async_delete_session(self, session_id: str) -> None:
+        """Record proactive cleanup."""
+        self.deleted.append(session_id)
+
+
+class WaitingApi(ReadyApi):
+    """Picker stand-in that waits until Home Assistant shuts down."""
+
+    async def async_create_session(self) -> PickingSession:
+        """Return a long-lived unfinished session."""
+        self.session_number += 1
+        return PickingSession(
+            session_id="waiting_session",
+            picker_uri="https://photos.google.com/picker/waiting",
+            expire_time=datetime.now(UTC) + timedelta(minutes=30),
+            media_items_set=False,
+            polling=PollingConfig(interval_seconds=30, timeout_seconds=300),
+        )
+
+    async def async_get_session(self, _session_id: str) -> PickingSession:
+        """Remain unfinished if polling occurs."""
+        return await self.async_create_session()
+
+
+class AuthenticationFailureApi(ReadyApi):
+    """Fail one download only after a sibling download has started."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.slow_started = asyncio.Event()
+        self.slow_cancelled = False
+
+    async def async_list_media_items(self, _session_id: str) -> list[PickedMediaItem]:
+        """Return two items so cancellation behavior is observable."""
+        return [
+            replace(self.item, google_id="authentication-failure"),
+            replace(self.item, google_id="slow-download"),
+        ]
+
+    async def async_download(self, item: PickedMediaItem, _target: Path) -> str:
+        """Raise authentication failure while the other item is blocked."""
+        if item.google_id == "authentication-failure":
+            await self.slow_started.wait()
+            raise AuthenticationError("expired token")
+        self.slow_started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.slow_cancelled = True
+            raise
+        raise AssertionError("Unreachable")
+
+
+@pytest.mark.asyncio
+async def test_picker_to_local_pipeline_and_repeat_dedup(hass, tmp_path: Path) -> None:
+    """A selected photo reaches SQLite/assets once and later only gains membership."""
+    hass.config.time_zone = "Europe/Rome"
+    storage = MediaStorage(hass, tmp_path / "photo-frame")
+    await storage.async_prepare()
+    database = LibraryDatabase(hass, storage.database_path)
+    await database.async_open()
+    api = ReadyApi()
+
+    async def after_import(destination: str) -> None:
+        slug = await database.async_collection_slug(destination)
+        assets = await database.async_assets_for_collection(destination)
+        await storage.async_rebuild_collection(slug, assets)
+
+    manager = ImportManager(
+        hass,
+        api,  # type: ignore[arg-type]
+        database,
+        storage,
+        concurrency=2,
+        after_import=after_import,
+        on_auth_failure=lambda: None,
+    )
+    try:
+        await manager.async_start("normale")
+        assert manager._task is not None
+        await manager._task
+        assert manager.status.state is ImportState.COMPLETED
+        assert manager.status.last_summary.imported == 1
+        assert (await database.async_library_stats())["assets"] == 1
+        assert len(list((storage.views_dir / "normale").iterdir())) == 1
+
+        await manager.async_start("natale")
+        assert manager._task is not None
+        await manager._task
+        assert manager.status.last_summary.deduplicated == 1
+        assert (await database.async_library_stats())["assets"] == 1
+        assert len(list((storage.views_dir / "natale").iterdir())) == 1
+        assert api.deleted == ["session_1", "session_2"]
+    finally:
+        await manager.async_shutdown()
+        await database.async_close()
+
+
+@pytest.mark.asyncio
+async def test_ha_shutdown_preserves_resumable_picker_session(
+    hass, tmp_path: Path
+) -> None:
+    """Config-entry unload does not turn an unfinished session into cancellation."""
+    hass.config.time_zone = "Europe/Rome"
+    storage = MediaStorage(hass, tmp_path / "photo-frame")
+    await storage.async_prepare()
+    database = LibraryDatabase(hass, storage.database_path)
+    await database.async_open()
+    api = WaitingApi()
+    manager = ImportManager(
+        hass,
+        api,  # type: ignore[arg-type]
+        database,
+        storage,
+        concurrency=1,
+        after_import=lambda _destination: _noop(),
+        on_auth_failure=lambda: None,
+    )
+    try:
+        await manager.async_start("normale")
+        await asyncio.sleep(0)
+        await manager.async_shutdown()
+        resumable = await database.async_resumable_import()
+        assert resumable is not None
+        assert resumable["session_id"] == "waiting_session"
+        assert resumable["state"] == ImportState.WAITING_FOR_SELECTION
+        assert api.deleted == []
+    finally:
+        await database.async_close()
+
+
+@pytest.mark.asyncio
+async def test_auth_failure_cancels_sibling_downloads(hass, tmp_path: Path) -> None:
+    """A batch-wide credential failure stops all in-flight media requests."""
+    hass.config.time_zone = "Europe/Rome"
+    storage = MediaStorage(hass, tmp_path / "photo-frame")
+    await storage.async_prepare()
+    database = LibraryDatabase(hass, storage.database_path)
+    await database.async_open()
+    api = AuthenticationFailureApi()
+    reauth_requests: list[None] = []
+    manager = ImportManager(
+        hass,
+        api,  # type: ignore[arg-type]
+        database,
+        storage,
+        concurrency=2,
+        after_import=lambda _destination: _noop(),
+        on_auth_failure=lambda: reauth_requests.append(None),
+    )
+    try:
+        await manager.async_start("normale")
+        assert manager._task is not None
+        await manager._task
+        assert manager.status.state is ImportState.ERROR
+        assert api.slow_cancelled
+        assert reauth_requests == [None]
+        assert not list(storage.staging_dir.glob("*.part"))
+    finally:
+        await manager.async_shutdown()
+        await database.async_close()
+
+
+@pytest.mark.asyncio
+async def test_unpersisted_picker_session_is_deleted(hass, tmp_path: Path) -> None:
+    """A local DB failure cannot leave an unreachable remote Picker session."""
+    hass.config.time_zone = "Europe/Rome"
+    storage = MediaStorage(hass, tmp_path / "photo-frame")
+    await storage.async_prepare()
+    database = LibraryDatabase(hass, storage.database_path)
+    await database.async_open()
+    database.async_save_import = AsyncMock(  # type: ignore[method-assign]
+        side_effect=RuntimeError("database unavailable")
+    )
+    api = ReadyApi()
+    manager = ImportManager(
+        hass,
+        api,  # type: ignore[arg-type]
+        database,
+        storage,
+        concurrency=1,
+        after_import=lambda _destination: _noop(),
+        on_auth_failure=lambda: None,
+    )
+    try:
+        with pytest.raises(RuntimeError, match="database unavailable"):
+            await manager.async_start("normale")
+        assert api.deleted == ["session_1"]
+        assert manager.status.state is ImportState.ERROR
+        assert not manager.active
+    finally:
+        await database.async_close()
+
+
+async def _noop() -> None:
+    """Async no-op callback for shutdown behavior."""
