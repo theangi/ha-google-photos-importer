@@ -159,12 +159,12 @@ class LibraryStatSensor(ImporterEntity, SensorEntity):
 
 
 class StorageSizeSensor(ImporterEntity, SensorEntity):
-    """Total byte size from SQLite rather than a filesystem scan."""
+    """Total storage size in decimal megabytes from SQLite."""
 
     _attr_translation_key = "local_storage_size"
     _attr_suggested_object_id = "google_photos_local_storage_size"
     _attr_device_class = SensorDeviceClass.DATA_SIZE
-    _attr_native_unit_of_measurement = UnitOfInformation.BYTES
+    _attr_native_unit_of_measurement = UnitOfInformation.MEGABYTES
     _attr_suggested_display_precision = 1
     _attr_state_class = SensorStateClass.TOTAL
 
@@ -172,9 +172,9 @@ class StorageSizeSensor(ImporterEntity, SensorEntity):
         super().__init__(runtime, "local_storage_size")
 
     @property
-    def native_value(self) -> int:
-        """Return total indexed bytes."""
-        return self.runtime.library_stats["bytes"]
+    def native_value(self) -> float:
+        """Return total indexed bytes converted to decimal megabytes."""
+        return round(self.runtime.library_stats["bytes"] / 1_000_000, 1)
 
 
 class HistoryCountSensor(ImporterEntity, SensorEntity):

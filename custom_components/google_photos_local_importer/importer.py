@@ -514,9 +514,11 @@ class ImportManager:
             return
         persistent_notification.async_create(
             self._hass,
-            "Apri il Picker ufficiale, seleziona le foto e i video, quindi "
-            f"conferma la selezione: [Apri Google Photos]({self.status.picker_uri})",
-            title="Google Photos: selezione richiesta",
+            "Open the official Picker, select photos and videos, then confirm "
+            "the selection. To import an album, search for its title and select "
+            "the individual results. "
+            f"[Open Google Photos]({self.status.picker_uri})",
+            title="Google Photos selection required",
             notification_id=PERSISTENT_NOTIFICATION_ID,
         )
 

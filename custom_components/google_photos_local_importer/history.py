@@ -105,7 +105,6 @@ class HistoryEngine:
                     month_day_keys=None,
                     iso_week=today.isocalendar().week,
                     current_year=today.year,
-                    include_current_year=options.include_current_year,
                     minimum_year=minimum_year,
                     exact_years=exact_years,
                 )
@@ -113,7 +112,6 @@ class HistoryEngine:
                 month_day_keys=month_day_keys_for_window(today, days),
                 iso_week=None,
                 current_year=today.year,
-                include_current_year=options.include_current_year,
                 minimum_year=minimum_year,
                 exact_years=exact_years,
             )

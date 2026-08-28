@@ -43,7 +43,6 @@
           "minimum_photos": "Minimum photos",
           "max_window_days": "Maximum half-window (days)",
           "auto_expand_window": "Expand sparse windows automatically",
-          "include_current_year": "Include current year",
           "year_filter": "Years to include",
           "exact_years_ago": "Exact years ago (comma separated)",
           "fallback_mode": "Sparse-result fallback",
@@ -60,7 +59,7 @@
       },
       "picker_ready": {
         "title": "Picker session ready",
-        "description": "[Open the official Google Photos Picker]({picker_uri}), choose media, and press Done. The import continues in the background; this dialog can be closed."
+        "description": "[Open the official Google Photos Picker]({picker_uri}), choose media, and press Done. To import an album, search for its title and select the individual results; Google does not expose whole albums to Picker apps. The import continues in the background, so this dialog can be closed."
       }
     },
     "error": {
@@ -98,7 +97,7 @@
   "entity": {
     "button": {
       "import_media": {"name": "Import from Google Photos"},
-      "refresh_on_this_week": {"name": "Refresh On This Week"},
+      "refresh_on_this_week": {"name": "Refresh On This Week now"},
       "rebuild_views": {"name": "Rebuild local views"},
       "cancel_import": {"name": "Cancel import"}
     },
@@ -114,8 +113,7 @@
       "history_max_window_days": {"name": "History maximum window days"}
     },
     "switch": {
-      "history_auto_expand": {"name": "History auto expand"},
-      "history_include_current_year": {"name": "History include current year"}
+      "history_auto_expand": {"name": "History auto expand"}
     },
     "text": {
       "history_exact_years_ago": {"name": "History exact years ago"}

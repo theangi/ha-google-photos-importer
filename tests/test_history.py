@@ -31,7 +31,6 @@ def options(**changes: object) -> HistoryOptions:
         "minimum_photos": 0,
         "max_window_days": 21,
         "auto_expand": False,
-        "include_current_year": False,
         "year_filter": YearFilter.ALL_PREVIOUS_YEARS,
         "exact_years_ago": (1,),
         "fallback_mode": FallbackMode.NO_FALLBACK,
@@ -105,11 +104,6 @@ async def test_excludes_current_year_and_filters_exact_years(
     )
     assert exact.years == (2023, 2025)
     assert exact.historical_count == 2
-
-    with_current = await engine.async_select(
-        date(2026, 8, 24), options(include_current_year=True)
-    )
-    assert with_current.years == (2023, 2024, 2025, 2026)
 
 
 @pytest.mark.asyncio

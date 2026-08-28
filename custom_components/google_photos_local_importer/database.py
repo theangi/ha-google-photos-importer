@@ -487,7 +487,6 @@ class LibraryDatabase:
         month_day_keys: Sequence[int] | None,
         iso_week: int | None,
         current_year: int,
-        include_current_year: bool,
         minimum_year: int | None,
         exact_years: Sequence[int] | None,
     ) -> list[AssetRecord]:
@@ -497,7 +496,6 @@ class LibraryDatabase:
             tuple(month_day_keys) if month_day_keys is not None else None,
             iso_week,
             current_year,
-            include_current_year,
             minimum_year,
             tuple(exact_years) if exact_years is not None else None,
         )
@@ -507,7 +505,6 @@ class LibraryDatabase:
         month_day_keys: tuple[int, ...] | None,
         iso_week: int | None,
         current_year: int,
-        include_current_year: bool,
         minimum_year: int | None,
         exact_years: tuple[int, ...] | None,
     ) -> list[AssetRecord]:
@@ -528,9 +525,7 @@ class LibraryDatabase:
             params.append(iso_week)
         else:
             raise ValueError("month_day_keys or iso_week is required")
-        clauses.append(
-            "a.capture_year <= ?" if include_current_year else "a.capture_year < ?"
-        )
+        clauses.append("a.capture_year < ?")
         params.append(current_year)
         if minimum_year is not None:
             clauses.append("a.capture_year >= ?")

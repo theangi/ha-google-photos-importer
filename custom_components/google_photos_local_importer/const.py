@@ -7,6 +7,7 @@ from typing import Final
 
 DOMAIN: Final = "google_photos_local_importer"
 NAME: Final = "Google Photos Local Importer"
+CONFIG_ENTRY_VERSION: Final = 2
 
 PLATFORMS: Final = ("button", "number", "select", "sensor", "switch", "text")
 
@@ -28,13 +29,13 @@ CONF_CUSTOM_WINDOW_DAYS: Final = "custom_window_days"
 CONF_MINIMUM_PHOTOS: Final = "minimum_photos"
 CONF_MAX_WINDOW_DAYS: Final = "max_window_days"
 CONF_AUTO_EXPAND: Final = "auto_expand_window"
-CONF_INCLUDE_CURRENT_YEAR: Final = "include_current_year"
 CONF_YEAR_FILTER: Final = "year_filter"
 CONF_EXACT_YEARS_AGO: Final = "exact_years_ago"
 CONF_FALLBACK_MODE: Final = "fallback_mode"
 CONF_IMPORT_DESTINATION: Final = "import_destination"
 CONF_DOWNLOAD_CONCURRENCY: Final = "download_concurrency"
 CONF_ALBUM_SLIDESHOW_ENTRY_IDS: Final = "album_slideshow_entry_ids"
+LEGACY_CONF_INCLUDE_CURRENT_YEAR: Final = "include_current_year"
 
 DEFAULT_MEDIA_DIR: Final = "local"
 DEFAULT_ROOT_FOLDER: Final = "photo-frame"
@@ -161,7 +162,6 @@ DEFAULT_OPTIONS: Final = {
     CONF_MINIMUM_PHOTOS: DEFAULT_MINIMUM_PHOTOS,
     CONF_MAX_WINDOW_DAYS: DEFAULT_MAX_WINDOW_DAYS,
     CONF_AUTO_EXPAND: True,
-    CONF_INCLUDE_CURRENT_YEAR: False,
     CONF_YEAR_FILTER: YearFilter.ALL_PREVIOUS_YEARS,
     CONF_EXACT_YEARS_AGO: "1",
     CONF_FALLBACK_MODE: FallbackMode.NORMAL_COLLECTION,

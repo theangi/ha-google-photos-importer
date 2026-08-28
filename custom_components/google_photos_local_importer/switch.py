@@ -10,11 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import ImporterConfigEntry
-from .const import (
-    CONF_AUTO_EXPAND,
-    CONF_INCLUDE_CURRENT_YEAR,
-    DEFAULT_OPTIONS,
-)
+from .const import CONF_AUTO_EXPAND, DEFAULT_OPTIONS
 from .entity import ImporterEntity
 from .runtime import ImporterRuntime
 
@@ -34,13 +30,6 @@ async def async_setup_entry(
                 CONF_AUTO_EXPAND,
                 "photo_frame_history_auto_expand",
                 "mdi:arrow-expand-all",
-            ),
-            OptionSwitch(
-                runtime,
-                "history_include_current_year",
-                CONF_INCLUDE_CURRENT_YEAR,
-                "photo_frame_history_include_current_year",
-                "mdi:calendar-today",
             ),
         ]
     )

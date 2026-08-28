@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import voluptuous as vol
 from aiohttp import ClientSession
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfInformation
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import (
     OAuth2Session,
@@ -23,8 +26,10 @@ from .const import (
     CONF_IMPORT_DESTINATION,
     CONF_MEDIA_DIR,
     CONF_ROOT_FOLDER,
+    CONFIG_ENTRY_VERSION,
     DEFAULT_OPTIONS,
     DOMAIN,
+    LEGACY_CONF_INCLUDE_CURRENT_YEAR,
     PLATFORMS,
 )
 from .models import ImportAlreadyRunningError, StorageError
@@ -182,7 +187,69 @@ async def async_setup_entry(hass: HomeAssistant, entry: ImporterConfigEntry) -> 
     hass.data[DOMAIN][entry.entry_id] = runtime
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    _repair_entity_registry(hass, entry)
+    runtime._notify()
     return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ImporterConfigEntry) -> bool:
+    """Remove the retired current-year option and entity during upgrades."""
+    if entry.version > CONFIG_ENTRY_VERSION:
+        return False
+
+    options = dict(entry.options)
+    options.pop(LEGACY_CONF_INCLUDE_CURRENT_YEAR, None)
+
+    _repair_entity_registry(hass, entry)
+
+    if entry.version != CONFIG_ENTRY_VERSION or options != entry.options:
+        hass.config_entries.async_update_entry(
+            entry,
+            options=options,
+            version=CONFIG_ENTRY_VERSION,
+        )
+    return True
+
+
+def _repair_entity_registry(hass: HomeAssistant, entry: ImporterConfigEntry) -> None:
+    """Apply one-time UI repairs safely on every entry setup."""
+    registry = er.async_get(hass)
+
+    legacy_unique_id = f"{entry.entry_id}_history_include_current_year"
+    if entity_id := registry.async_get_entity_id("switch", DOMAIN, legacy_unique_id):
+        registry.async_remove(entity_id)
+
+    destination_unique_id = f"{entry.entry_id}_import_destination"
+    destination_entity_id = registry.async_get_entity_id(
+        "select", DOMAIN, destination_unique_id
+    )
+    destination = (
+        registry.async_get(destination_entity_id) if destination_entity_id else None
+    )
+    if destination is not None and destination.entity_category is not None:
+        registry.async_update_entity(destination.entity_id, entity_category=None)
+
+    storage_unique_id = f"{entry.entry_id}_local_storage_size"
+    storage_entity_id = registry.async_get_entity_id(
+        "sensor", DOMAIN, storage_unique_id
+    )
+    storage = registry.async_get(storage_entity_id) if storage_entity_id else None
+    if storage is not None and storage.unit_of_measurement == UnitOfInformation.BYTES:
+        storage = registry.async_update_entity(
+            storage.entity_id, unit_of_measurement=None
+        )
+    private_sensor_options = (
+        cast(Mapping[str, Any], storage.options).get("sensor.private")
+        if storage is not None
+        else None
+    )
+    if (
+        storage is not None
+        and isinstance(private_sensor_options, Mapping)
+        and private_sensor_options.get("suggested_unit_of_measurement")
+        == UnitOfInformation.BYTES
+    ):
+        registry.async_update_entity_options(storage.entity_id, "sensor.private", None)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ImporterConfigEntry) -> bool:

@@ -182,7 +182,6 @@ class HistoryOptions:
     minimum_photos: int
     max_window_days: int
     auto_expand: bool
-    include_current_year: bool
     year_filter: str
     exact_years_ago: tuple[int, ...]
     fallback_mode: str

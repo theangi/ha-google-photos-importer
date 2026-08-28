@@ -35,12 +35,12 @@ from .const import (
     CONF_FALLBACK_MODE,
     CONF_HISTORY_MODE,
     CONF_IMPORT_DESTINATION,
-    CONF_INCLUDE_CURRENT_YEAR,
     CONF_MAX_WINDOW_DAYS,
     CONF_MEDIA_DIR,
     CONF_MINIMUM_PHOTOS,
     CONF_ROOT_FOLDER,
     CONF_YEAR_FILTER,
+    CONFIG_ENTRY_VERSION,
     DEFAULT_COLLECTION,
     DEFAULT_MEDIA_DIR,
     DEFAULT_OPTIONS,
@@ -68,7 +68,7 @@ class GooglePhotosLocalImporterConfigFlow(
 ):
     """Configure Google Picker access through Application Credentials."""
 
-    VERSION = 1
+    VERSION = CONFIG_ENTRY_VERSION
     DOMAIN = DOMAIN
 
     def __init__(self) -> None:
@@ -233,10 +233,6 @@ class ImporterOptionsFlow(OptionsFlow):
                 ): _number_selector(0, MAX_CONFIGURABLE_WINDOW_DAYS),
                 vol.Required(
                     CONF_AUTO_EXPAND, default=current[CONF_AUTO_EXPAND]
-                ): BooleanSelector(),
-                vol.Required(
-                    CONF_INCLUDE_CURRENT_YEAR,
-                    default=current[CONF_INCLUDE_CURRENT_YEAR],
                 ): BooleanSelector(),
                 vol.Required(
                     CONF_YEAR_FILTER, default=current[CONF_YEAR_FILTER]

@@ -69,7 +69,6 @@ class ImportDestinationSelect(ImporterEntity, SelectEntity):
     _attr_translation_key = "import_destination"
     _attr_suggested_object_id = "google_photos_import_destination"
     _attr_icon = "mdi:folder-image"
-    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, runtime: ImporterRuntime) -> None:
         super().__init__(runtime, "import_destination")

@@ -86,13 +86,18 @@ future public release, subject to resolving the encryption requirement above.
 
 ## Importing media
 
-1. Choose the collection with `select.google_photos_import_destination`.
+1. On the integration device page, choose the collection with
+   `select.google_photos_import_destination`. It appears in **Controls** beside
+   the import button.
 2. Press `button.google_photos_import`, or run the
    `google_photos_local_importer.start_import` action.
 3. Open the link in the persistent notification or in the `picker_uri`
    attribute of `sensor.google_photos_import_status`.
 4. Select photos and videos in the official Picker and press **Done**.
 5. Follow progress and any errors through the status sensor.
+
+Imports append to the destination collection; they never clear it. Existing
+assets are deduplicated and simply gain collection membership when necessary.
 
 The action can return the link directly:
 
@@ -115,6 +120,9 @@ proactively deletes the session after the import finishes.
 - Video downloads with `=dv` are high-quality Google transcodes; byte-for-byte
   identity with the original file is not guaranteed.
 - The Picker does not let an app pre-filter photos and videos.
+- The Picker API does not expose albums as selectable objects. The supported
+  workaround is to search for an album title inside the Picker and select the
+  individual results. Repeated imports are safe because they are deduplicated.
 - There is no completion callback, so the integration must poll according to
   the session configuration.
 
@@ -143,9 +151,9 @@ Available modes:
 
 `same_calendar_week` compares ISO week numbers. An ISO week may start in
 December and end in January. The `capture_year < current_year` filter still
-refers to the calendar year in which the photo was taken, as required by the
-“include current year” option. A relative date window is recommended for photos
-and seasons because its behavior is usually more intuitive.
+refers to the calendar year in which the photo was taken. The current year is
+always excluded. A relative date window is recommended for photos and seasons
+because its behavior is usually more intuitive.
 
 With automatic expansion enabled, a sparse window grows in seven-day steps up
 to the configured maximum. If the result count still falls below the minimum,
@@ -208,7 +216,13 @@ IDs, separated by commas, into the **Album Slideshow refresh button entity IDs**
 option. The integration will press them after refreshing On This Week. It does
 not implement a duplicate slideshow engine.
 
-## Entities and actions
+## Controls and actions
+
+The integration device page places the destination selector and the interactive
+buttons in **Controls**. `button.google_photos_refresh_on_this_week` is a manual
+“refresh now” control. The same local SQLite query and view rebuild already run
+automatically every day at 00:05 in the Home Assistant time zone, so no user
+automation and no Google Picker session are required.
 
 The main entities are:
 
@@ -218,7 +232,6 @@ The main entities are:
 - `number.photo_frame_history_minimum_photos`
 - `number.photo_frame_history_max_window_days`
 - `switch.photo_frame_history_auto_expand`
-- `switch.photo_frame_history_include_current_year`
 - `sensor.google_photos_import_status`
 - `sensor.google_photos_last_import`
 - `sensor.google_photos_last_import_count`
@@ -232,7 +245,8 @@ The main entities are:
 
 Home Assistant may append a suffix if an entity ID already exists. The On This
 Week sensor exposes only counts, years, and window bounds; it does not place
-thousands of paths in its attributes.
+thousands of paths in its attributes. The local storage sensor reports decimal
+megabytes (MB); the SQLite metadata retains the exact byte total.
 
 Available actions:
 
