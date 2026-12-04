@@ -9,7 +9,7 @@ DOMAIN: Final = "google_photos_local_importer"
 NAME: Final = "Google Photos Local Importer"
 CONFIG_ENTRY_VERSION: Final = 2
 
-PLATFORMS: Final = ("button", "number", "select", "sensor", "switch", "text")
+PLATFORMS: Final = ("button", "number", "select", "sensor", "switch", "text", "update")
 
 PICKER_API_BASE: Final = "https://photospicker.googleapis.com/v1"
 GOOGLE_AUTH_URL: Final = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -24,6 +24,8 @@ DEFAULT_DOWNLOAD_CONCURRENCY: Final = 4
 
 CONF_MEDIA_DIR: Final = "media_dir"
 CONF_ROOT_FOLDER: Final = "root_folder"
+CONF_STORAGE_PATH: Final = "storage_path"
+CONF_GITHUB_RELEASE_TOKEN: Final = "github_release_token"
 CONF_HISTORY_MODE: Final = "history_mode"
 CONF_CUSTOM_WINDOW_DAYS: Final = "custom_window_days"
 CONF_MINIMUM_PHOTOS: Final = "minimum_photos"
@@ -33,6 +35,7 @@ CONF_YEAR_FILTER: Final = "year_filter"
 CONF_EXACT_YEARS_AGO: Final = "exact_years_ago"
 CONF_FALLBACK_MODE: Final = "fallback_mode"
 CONF_IMPORT_DESTINATION: Final = "import_destination"
+CONF_SCREENSAVER_COLLECTION: Final = "screensaver_collection"
 CONF_DOWNLOAD_CONCURRENCY: Final = "download_concurrency"
 CONF_ALBUM_SLIDESHOW_ENTRY_IDS: Final = "album_slideshow_entry_ids"
 LEGACY_CONF_INCLUDE_CURRENT_YEAR: Final = "include_current_year"
@@ -133,6 +136,7 @@ class ImportState(StrEnum):
     IDLE = "idle"
     CREATING_SESSION = "creating_session"
     WAITING_FOR_SELECTION = "waiting_for_selection"
+    LOGIN_REQUIRED = "login_required"
     LISTING = "listing"
     DOWNLOADING = "downloading"
     COMPLETED = "completed"
@@ -166,6 +170,7 @@ DEFAULT_OPTIONS: Final = {
     CONF_EXACT_YEARS_AGO: "1",
     CONF_FALLBACK_MODE: FallbackMode.NORMAL_COLLECTION,
     CONF_IMPORT_DESTINATION: DEFAULT_COLLECTION,
+    CONF_SCREENSAVER_COLLECTION: DEFAULT_COLLECTION,
     CONF_DOWNLOAD_CONCURRENCY: DEFAULT_DOWNLOAD_CONCURRENCY,
     CONF_MEDIA_DIR: DEFAULT_MEDIA_DIR,
     CONF_ROOT_FOLDER: DEFAULT_ROOT_FOLDER,

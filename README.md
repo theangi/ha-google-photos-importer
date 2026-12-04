@@ -1,5 +1,7 @@
 # Google Photos Local Importer for Home Assistant
 
+![Landscape photo prints downloading from a cloud to a home server](docs/importer-cover.webp)
+
 A privacy-first custom integration that uses only the
 [official Google Photos Picker API](https://developers.google.com/photos/picker/guides/get-started-picker)
 for occasional, manual imports. Home Assistant immediately downloads the media
@@ -8,7 +10,7 @@ collections and the **On This Week** view exclusively from the local copies.
 
 This integration does not synchronize Google Photos and cannot freely query a
 personal library. It does not use scraping, public album links, telemetry,
-analytics, or cloud services other than Google.
+analytics, or cloud services other than Google Picker and optional GitHub release checks.
 
 The complete disclosure about data handling, retention, and deletion is in
 [PRIVACY.md](PRIVACY.md).
@@ -18,13 +20,11 @@ The complete disclosure about data handling, retention, and deletion is in
 > [Photos API User Data and Developer Policy](https://developers.google.com/photos/support/api-policy)
 > requires user data to be encrypted at rest. The current design is suitable
 > only for an informed personal installation on protected storage; **it must
-> not be published or distributed as a compliant integration** until at-rest
+> not be distributed publicly or represented as a compliant integration** until at-rest
 > encryption, secure key management, and a complete review of Google's
-> requirements have been added. The repository is therefore prepared for HACS,
-> but manual installation is the only supported method while it remains private
-> and this requirement is unresolved. Tokens stored by Home Assistant's standard
-> storage also require encryption of the underlying volume to meet the same
-> requirement.
+> requirements have been added. Releases in this private repository are for
+> the owner's installation. Tokens stored by Home Assistant's standard storage
+> also require encryption of the underlying volume to meet the same requirement.
 
 ## Features
 
@@ -79,10 +79,24 @@ The complete disclosure about data handling, retention, and deletion is in
 6. Add the integration from **Devices & services → Add integration**, choose
    the media directory, and complete OAuth.
 
-To use HACS with this repository as a custom repository, HACS must be able to
-access it. This project does not support distributing a private repository.
-`hacs.json`, the manifest, and validation workflows are already present for a
-future public release, subject to resolving the encryption requirement above.
+## Private GitHub updates
+
+After installing a version with the updater, open the integration in **Settings →
+Devices & services → Configure → Private GitHub updates**. Enter a fine-grained
+GitHub token restricted to this repository with **Contents: read-only**. The
+token is stored in the Home Assistant config entry and omitted from diagnostics.
+
+Home Assistant checks GitHub hourly and offers newer tested versions in
+**Settings → Updates**. Install from there and restart Home Assistant to load the
+new code. Release downloads are verified against the SHA-256 digest published by
+GitHub. The update replaces the integration code directory only.
+
+To view or change the library location, use **Configure → History and importer
+settings → Photo storage path**. The field starts with the current path
+(`/media/photo-frame` for the default installation). Choose a writable path under
+a configured Home Assistant media directory. Selecting a different path switches
+libraries and leaves existing files and indexes in their original location.
+Update any slideshow paths that should follow the new library.
 
 ## Importing media
 
@@ -171,6 +185,7 @@ With the default settings:
 │   └── videos/<sha-prefix>/<sha256>.<ext>
 ├── views/
 │   ├── normale/
+│   ├── screensaver/
 │   ├── natale/
 │   ├── vacanze/
 │   ├── compleanni/
@@ -192,6 +207,22 @@ Capture dates use the following priority:
 2. Google's `PickedMediaItem.createTime`, which represents media creation time
    rather than upload time.
 3. Download time is never used as the capture date.
+
+## WallPanel collection
+
+The integration also materializes a stable `views/screensaver` folder. The
+`select.photo_frame_screensaver_collection` entity chooses which local
+collection is copied into that view; only renderable photos are included.
+Configure WallPanel once with:
+
+```yaml
+image_url: media-source://media_source/local/photo-frame/views/screensaver
+```
+
+Changing the select in Home Assistant atomically replaces the view, so the
+tablet keeps the same WallPanel configuration while the displayed collection
+changes. Videos and unsupported image formats remain available in their
+collection-specific views but are excluded from the screensaver view.
 
 ## Album Slideshow Camera
 
@@ -227,6 +258,7 @@ automation and no Google Picker session are required.
 The main entities are:
 
 - `select.google_photos_import_destination`
+- `select.photo_frame_screensaver_collection`
 - `select.photo_frame_history_mode`
 - `number.photo_frame_history_window_days`
 - `number.photo_frame_history_minimum_photos`

@@ -14,6 +14,7 @@ from .const import (
     CONF_FALLBACK_MODE,
     CONF_HISTORY_MODE,
     CONF_IMPORT_DESTINATION,
+    CONF_SCREENSAVER_COLLECTION,
     CONF_YEAR_FILTER,
     DEFAULT_COLLECTION,
     DEFAULT_OPTIONS,
@@ -35,6 +36,7 @@ async def async_setup_entry(
     async_add_entities(
         [
             ImportDestinationSelect(runtime),
+            ScreensaverCollectionSelect(runtime),
             OptionSelect(
                 runtime,
                 "history_mode",
@@ -98,6 +100,43 @@ class ImportDestinationSelect(ImporterEntity, SelectEntity):
         if option not in self.runtime.collections:
             raise ValueError(f"Unknown collection: {option}")
         await self.runtime.async_set_option(CONF_IMPORT_DESTINATION, option)
+
+
+class ScreensaverCollectionSelect(ImporterEntity, SelectEntity):
+    """Choose the local collection materialized for WallPanel."""
+
+    _attr_translation_key = "screensaver_collection"
+    _attr_suggested_object_id = "photo_frame_screensaver_collection"
+    _attr_icon = "mdi:image-filter"
+
+    def __init__(self, runtime: ImporterRuntime) -> None:
+        super().__init__(runtime, "screensaver_collection")
+
+    @property
+    def options(self) -> list[str]:
+        """Return current SQLite-backed collection names."""
+        return list(self.runtime.collections)
+
+    @property
+    def current_option(self) -> str | None:
+        """Return the active screensaver collection."""
+        selected = str(
+            self.runtime.entry.options.get(
+                CONF_SCREENSAVER_COLLECTION,
+                DEFAULT_OPTIONS[CONF_SCREENSAVER_COLLECTION],
+            )
+        )
+        if selected in self.runtime.collections:
+            return selected
+        if DEFAULT_COLLECTION in self.runtime.collections:
+            return DEFAULT_COLLECTION
+        return self.runtime.collections[0] if self.runtime.collections else None
+
+    async def async_select_option(self, option: str) -> None:
+        """Select and immediately materialize the WallPanel view."""
+        if option not in self.runtime.collections:
+            raise ValueError(f"Unknown collection: {option}")
+        await self.runtime.async_set_option(CONF_SCREENSAVER_COLLECTION, option)
 
 
 class OptionSelect(ImporterEntity, SelectEntity):

@@ -28,9 +28,43 @@ jobs:
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
+    if: github.event.repository.private == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: hacs/action@main
         with:
           category: integration
+
+  release:
+    needs: [quality, hassfest]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.private
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: private-importer-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish tested integration version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          component=custom_components/google_photos_local_importer
+          tag="v$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$component/manifest.json")"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            exit 0
+          fi
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            exit 0
+          fi
+          git archive --format=zip -o google_photos_local_importer.zip "HEAD:$component"
+          notes=(--generate-notes)
+          if [[ -f "docs/releases/$tag.md" ]]; then
+            notes=(--notes-file "docs/releases/$tag.md")
+          fi
+          gh release create "$tag" google_photos_local_importer.zip --target "$GITHUB_SHA" \
+            --title "Google Photos Local Importer $tag" "${notes[@]}"

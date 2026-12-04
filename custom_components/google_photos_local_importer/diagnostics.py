@@ -7,6 +7,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from . import ImporterConfigEntry
+from .const import CONF_GITHUB_RELEASE_TOKEN, CONF_STORAGE_PATH
 
 
 async def async_get_config_entry_diagnostics(
@@ -20,7 +21,11 @@ async def async_get_config_entry_diagnostics(
     return {
         "entry": {
             "title": entry.title,
-            "options": dict(entry.options),
+            "options": {
+                key: value
+                for key, value in entry.options.items()
+                if key not in {CONF_GITHUB_RELEASE_TOKEN, CONF_STORAGE_PATH}
+            },
         },
         "storage": {
             "link_mode": runtime.storage.link_mode,

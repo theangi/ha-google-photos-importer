@@ -24,10 +24,12 @@
   },
   "options": {
     "step": {
-      "init": {"menu_options": {"settings": "Impostazioni cronologia e importazione", "import_media": "Importa da Google Foto"}},
+      "init": {"menu_options": {"settings": "Impostazioni cronologia e importazione", "import_media": "Importa da Google Foto", "github_updates": "Aggiornamenti GitHub privati"}},
       "settings": {
         "title": "Impostazioni cronologia e importazione",
+        "description": "Usa un percorso assoluto dentro una directory media di Home Assistant. Cambiando percorso, l’integrazione usa la libreria nella nuova cartella. I file e l’indice esistenti restano nella cartella precedente.",
         "data": {
+          "storage_path": "Percorso di salvataggio delle foto",
           "history_mode": "Modalità cronologia",
           "custom_window_days": "Semi-finestra personalizzata (giorni)",
           "minimum_photos": "Numero minimo di foto",
@@ -40,6 +42,11 @@
           "album_slideshow_entry_ids": "Entity ID dei pulsanti di refresh Album Slideshow"
         }
       },
+      "github_updates": {
+        "title": "Aggiornamenti GitHub privati",
+        "description": "Inserisci un token GitHub con accesso al solo repository e permesso Contents in lettura. Lascia il campo vuoto per disattivare gli aggiornamenti.",
+        "data": {"github_release_token": "GitHub release token"}
+      },
       "import_media": {
         "title": "Importa da Google Foto",
         "description": "Verrà creata una sessione Picker ufficiale. Soltanto i media che selezioni esplicitamente saranno scaricati e conservati come copie locali non cifrate finché non li elimini.",
@@ -48,6 +55,7 @@
       "picker_ready": {"title": "Sessione Picker pronta", "description": "[Apri il Picker ufficiale Google Foto]({picker_uri}), scegli i contenuti e premi Fine. Per importare un album, cercane il titolo e seleziona i singoli risultati; Google non espone gli album interi alle app Picker. L'importazione continua in background, quindi puoi chiudere questa finestra."}
     },
     "error": {
+      "invalid_storage_path": "Inserisci il percorso assoluto di una cartella scrivibile dentro una directory media di Home Assistant.",
       "invalid_history_options": "Controlla gli anni e verifica che la finestra massima non sia inferiore a quella personalizzata.",
       "import_already_running": "È già attiva un'importazione."
     }
@@ -88,6 +96,7 @@
     },
     "select": {
       "import_destination": {"name": "Destinazione importazione"},
+      "screensaver_collection": {"name": "Raccolta WallPanel"},
       "history_mode": {"name": "Modalità cronologia"},
       "year_filter": {"name": "Filtro anni cronologia"},
       "fallback_mode": {"name": "Fallback cronologia"}

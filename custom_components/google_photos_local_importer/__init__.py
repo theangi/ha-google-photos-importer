@@ -26,6 +26,7 @@ from .const import (
     CONF_IMPORT_DESTINATION,
     CONF_MEDIA_DIR,
     CONF_ROOT_FOLDER,
+    CONF_STORAGE_PATH,
     CONFIG_ENTRY_VERSION,
     DEFAULT_OPTIONS,
     DOMAIN,
@@ -34,7 +35,7 @@ from .const import (
 )
 from .models import ImportAlreadyRunningError, StorageError
 from .runtime import ImporterRuntime
-from .storage import MediaStorage
+from .storage import MediaStorage, resolve_library_path
 
 type ImporterConfigEntry = ConfigEntry[ImporterRuntime]
 
@@ -169,7 +170,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ImporterConfigEntry) -> 
         raise ConfigEntryNotReady("Google Application Credentials unavailable") from err
     oauth_session = OAuth2Session(hass, entry, implementation)
     websession: ClientSession = async_get_clientsession(hass)
-    storage = MediaStorage(hass, _resolve_root(hass, entry))
+    root = await hass.async_add_executor_job(_resolve_root, hass, entry)
+    storage = MediaStorage(hass, root)
     options = {**DEFAULT_OPTIONS, **entry.options}
     runtime = ImporterRuntime(
         hass,
@@ -263,12 +265,21 @@ async def async_unload_entry(hass: HomeAssistant, entry: ImporterConfigEntry) ->
 
 
 async def _async_options_updated(
-    _hass: HomeAssistant, entry: ImporterConfigEntry
+    hass: HomeAssistant, entry: ImporterConfigEntry
 ) -> None:
+    root = await hass.async_add_executor_job(_resolve_root, hass, entry)
+    if root != entry.runtime_data.storage.root:
+        await hass.config_entries.async_reload(entry.entry_id)
+        return
     await entry.runtime_data.async_options_updated()
 
 
 def _resolve_root(hass: HomeAssistant, entry: ImporterConfigEntry) -> Path:
+    if override := entry.options.get(CONF_STORAGE_PATH):
+        try:
+            return resolve_library_path(override, hass.config.media_dirs.values())
+        except StorageError as err:
+            raise ConfigEntryNotReady(str(err)) from err
     media_key = str(entry.data[CONF_MEDIA_DIR])
     media_root = hass.config.media_dirs.get(media_key)
     if media_root is None:

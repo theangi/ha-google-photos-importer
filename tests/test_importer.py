@@ -226,7 +226,7 @@ async def test_auth_failure_cancels_sibling_downloads(hass, tmp_path: Path) -> N
         await manager.async_start("normale")
         assert manager._task is not None
         await manager._task
-        assert manager.status.state is ImportState.ERROR
+        assert manager.status.state is ImportState.LOGIN_REQUIRED
         assert api.slow_cancelled
         assert reauth_requests == [None]
         assert not list(storage.staging_dir.glob("*.part"))

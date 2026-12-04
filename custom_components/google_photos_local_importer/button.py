@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import ImporterConfigEntry
 from .const import CONF_IMPORT_DESTINATION, DEFAULT_COLLECTION, DEFAULT_OPTIONS
 from .entity import ImporterEntity
+from .models import AuthenticationError
 from .runtime import ImporterRuntime
 
 
@@ -54,7 +55,12 @@ class ImportMediaButton(ImporterEntity, ButtonEntity):
         )
         if destination not in self.runtime.collections:
             destination = DEFAULT_COLLECTION
-        await self.runtime.importer.async_start(destination)
+        try:
+            await self.runtime.importer.async_start(destination)
+        except AuthenticationError:
+            # Home Assistant has already started the config-entry reauth flow.
+            # Keep the login-required state without showing a button error.
+            return
 
 
 class RefreshHistoryButton(ImporterEntity, ButtonEntity):

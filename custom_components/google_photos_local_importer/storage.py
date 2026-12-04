@@ -7,7 +7,7 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
@@ -30,6 +30,26 @@ _ISO_BMFF_VIDEO_MIME_TYPES: Final = frozenset(
     {"video/3gpp", "video/mp4", "video/quicktime", "video/x-m4v"}
 )
 _EBML_VIDEO_MIME_TYPES: Final = frozenset({"video/webm", "video/x-matroska"})
+
+
+def resolve_library_path(value: str, media_dirs: Iterable[str]) -> Path:
+    """Resolve a writable library path below a Home Assistant media directory."""
+    path = Path(value.strip())
+    if not path.is_absolute():
+        raise StorageError("The library path must be absolute")
+    try:
+        root = path.resolve()
+        allowed_roots = [Path(base).resolve() for base in media_dirs]
+        if root in allowed_roots or not any(
+            root.is_relative_to(base) for base in allowed_roots
+        ):
+            raise StorageError("The library path must be inside a media directory")
+        parent = next((path for path in (root, *root.parents) if path.exists()), root)
+        if not parent.is_dir() or not os.access(parent, os.W_OK | os.X_OK):
+            raise StorageError("The library path is not writable")
+    except (OSError, RuntimeError, ValueError) as err:
+        raise StorageError("The library path could not be resolved") from err
+    return root
 
 
 class MediaStorage:

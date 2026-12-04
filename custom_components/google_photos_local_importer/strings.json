@@ -32,12 +32,14 @@
       "init": {
         "menu_options": {
           "settings": "History and importer settings",
-          "import_media": "Import from Google Photos"
+          "import_media": "Import from Google Photos", "github_updates": "Private GitHub updates"
         }
       },
       "settings": {
         "title": "History and importer settings",
+        "description": "Use an absolute path inside a Home Assistant media directory. Changing the path switches the active library. Existing files and the index stay in the previous folder.",
         "data": {
+          "storage_path": "Photo storage path",
           "history_mode": "History mode",
           "custom_window_days": "Custom half-window (days)",
           "minimum_photos": "Minimum photos",
@@ -49,6 +51,11 @@
           "download_concurrency": "Parallel downloads",
           "album_slideshow_entry_ids": "Album Slideshow refresh button entity IDs"
         }
+      },
+      "github_updates": {
+        "title": "Private GitHub updates",
+        "description": "Enter a fine-grained GitHub token with read-only Contents access to this repository. Leave the field blank to disable release checks.",
+        "data": {"github_release_token": "GitHub release token"}
       },
       "import_media": {
         "title": "Import from Google Photos",
@@ -63,6 +70,7 @@
       }
     },
     "error": {
+      "invalid_storage_path": "Enter the absolute path of a writable folder inside a Home Assistant media directory.",
       "invalid_history_options": "Check the year offsets and ensure the maximum window is not smaller than the custom window.",
       "import_already_running": "An import is already active."
     }
@@ -103,6 +111,7 @@
     },
     "select": {
       "import_destination": {"name": "Import destination"},
+      "screensaver_collection": {"name": "WallPanel collection"},
       "history_mode": {"name": "History mode"},
       "year_filter": {"name": "History year filter"},
       "fallback_mode": {"name": "History fallback"}

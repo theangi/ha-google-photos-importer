@@ -140,7 +140,7 @@ class ImportManager:
                 session = await self._api.async_create_session()
             except AuthenticationError as err:
                 self._on_auth_failure()
-                self.status.state = ImportState.ERROR
+                self.status.state = ImportState.LOGIN_REQUIRED
                 self.status.last_error = str(err)
                 self._notify()
                 raise
@@ -307,12 +307,12 @@ class ImportManager:
             )
         except AuthenticationError as err:
             self._on_auth_failure()
-            self.status.state = ImportState.ERROR
+            self.status.state = ImportState.LOGIN_REQUIRED
             self.status.picker_uri = None
             self.status.last_error = str(err)
             await self._database.async_update_import(
                 session_id,
-                state=ImportState.ERROR,
+                state=ImportState.LOGIN_REQUIRED,
                 error=str(err),
                 clear_picker_uri=True,
             )

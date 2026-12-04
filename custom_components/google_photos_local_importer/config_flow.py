@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
@@ -24,6 +25,8 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
     TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from .const import (
@@ -33,12 +36,14 @@ from .const import (
     CONF_DOWNLOAD_CONCURRENCY,
     CONF_EXACT_YEARS_AGO,
     CONF_FALLBACK_MODE,
+    CONF_GITHUB_RELEASE_TOKEN,
     CONF_HISTORY_MODE,
     CONF_IMPORT_DESTINATION,
     CONF_MAX_WINDOW_DAYS,
     CONF_MEDIA_DIR,
     CONF_MINIMUM_PHOTOS,
     CONF_ROOT_FOLDER,
+    CONF_STORAGE_PATH,
     CONF_YEAR_FILTER,
     CONFIG_ENTRY_VERSION,
     DEFAULT_COLLECTION,
@@ -57,7 +62,7 @@ from .const import (
 from .history import parse_exact_years
 from .models import ImportAlreadyRunningError, StorageError
 from .runtime import ImporterRuntime
-from .storage import sanitize_slug
+from .storage import resolve_library_path, sanitize_slug
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -185,16 +190,43 @@ class ImporterOptionsFlow(OptionsFlow):
         """Show the two intentional options workflows."""
         return self.async_show_menu(
             step_id="init",
-            menu_options=["settings", "import_media"],
+            menu_options=["settings", "import_media", "github_updates"],
         )
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Edit history, fallback, and importer tuning."""
-        current = {**DEFAULT_OPTIONS, **self.config_entry.options}
+        """Edit storage, history, fallback, and importer tuning."""
+        entry = self.config_entry
+        current = {**DEFAULT_OPTIONS, **entry.options}
+        media_base = self.hass.config.media_dirs.get(entry.data[CONF_MEDIA_DIR], "")
+        current_path = str(
+            current.get(CONF_STORAGE_PATH)
+            or Path(media_base) / entry.data[CONF_ROOT_FOLDER]
+        )
+        path_input = current_path
         errors: dict[str, str] = {}
         if user_input is not None:
+            options = {**entry.options, **user_input}
+            path_input = options.pop(CONF_STORAGE_PATH)
+            try:
+                root = await self.hass.async_add_executor_job(
+                    resolve_library_path,
+                    path_input,
+                    self.hass.config.media_dirs.values(),
+                )
+            except StorageError:
+                errors[CONF_STORAGE_PATH] = "invalid_storage_path"
+            else:
+                runtime = getattr(entry, "runtime_data", None)
+                if (
+                    runtime is not None
+                    and runtime.importer.active
+                    and root != runtime.storage.root
+                ):
+                    errors[CONF_STORAGE_PATH] = "import_already_running"
+                if path_input != current_path or CONF_STORAGE_PATH in entry.options:
+                    options[CONF_STORAGE_PATH] = str(root)
             try:
                 parse_exact_years(str(user_input[CONF_EXACT_YEARS_AGO]))
                 if int(user_input[CONF_MAX_WINDOW_DAYS]) < int(
@@ -203,13 +235,11 @@ class ImporterOptionsFlow(OptionsFlow):
                     raise ValueError
             except TypeError, ValueError:
                 errors["base"] = "invalid_history_options"
-            else:
-                return self.async_create_entry(
-                    title="",
-                    data={**self.config_entry.options, **user_input},
-                )
+            if not errors:
+                return self.async_create_entry(title="", data=options)
         schema = vol.Schema(
             {
+                vol.Required(CONF_STORAGE_PATH, default=path_input): TextSelector(),
                 vol.Required(
                     CONF_HISTORY_MODE, default=current[CONF_HISTORY_MODE]
                 ): SelectSelector(
@@ -270,6 +300,29 @@ class ImporterOptionsFlow(OptionsFlow):
             step_id="settings",
             data_schema=schema,
             errors=errors,
+        )
+
+    async def async_step_github_updates(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Store or clear the private GitHub release credential."""
+        if user_input is not None:
+            options = dict(self.config_entry.options)
+            token = user_input.get(CONF_GITHUB_RELEASE_TOKEN, "").strip()
+            if token:
+                options[CONF_GITHUB_RELEASE_TOKEN] = token
+            else:
+                options.pop(CONF_GITHUB_RELEASE_TOKEN, None)
+            return self.async_create_entry(title="", data=options)
+        return self.async_show_form(
+            step_id="github_updates",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(CONF_GITHUB_RELEASE_TOKEN): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    ),
+                }
+            ),
         )
 
     async def async_step_import_media(

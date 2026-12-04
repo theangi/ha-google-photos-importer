@@ -25,6 +25,7 @@ from .const import (
     CONF_IMPORT_DESTINATION,
     CONF_MAX_WINDOW_DAYS,
     CONF_MINIMUM_PHOTOS,
+    CONF_SCREENSAVER_COLLECTION,
     CONF_YEAR_FILTER,
     DAILY_REFRESH_HOUR,
     DAILY_REFRESH_MINUTE,
@@ -34,7 +35,7 @@ from .const import (
 from .database import LibraryDatabase
 from .history import HistoryEngine, parse_exact_years
 from .importer import ImportManager
-from .models import HistoryOptions, HistorySelection
+from .models import HistoryOptions, HistorySelection, MediaKind
 from .storage import MediaStorage, sanitize_slug
 
 _LOGGER = logging.getLogger(__name__)
@@ -127,6 +128,8 @@ class ImporterRuntime:
         slug = await self.database.async_collection_slug(destination)
         assets = await self.database.async_assets_for_collection(destination)
         await self.storage.async_rebuild_collection(slug, assets)
+        if destination == self._screensaver_collection():
+            await self.async_refresh_screensaver_view()
         await self.async_refresh_history()
         await self.async_refresh_stats()
 
@@ -160,6 +163,7 @@ class ImporterRuntime:
             name = str(row["name"])
             assets = await self.database.async_assets_for_collection(name)
             await self.storage.async_rebuild_collection(str(row["slug"]), assets)
+        await self.async_refresh_screensaver_view()
         if refresh_history:
             await self.async_refresh_history()
         else:
@@ -182,14 +186,21 @@ class ImporterRuntime:
         await self._async_purge_orphans()
         await self.async_reload_collections()
         selected = str(self.entry.options.get(CONF_IMPORT_DESTINATION, ""))
+        selected_screensaver = str(
+            self.entry.options.get(CONF_SCREENSAVER_COLLECTION, "")
+        )
         if selected.casefold() == name.casefold():
             await self.async_set_option(CONF_IMPORT_DESTINATION, DEFAULT_COLLECTION)
+        if selected_screensaver.casefold() == name.casefold():
+            await self.async_set_option(CONF_SCREENSAVER_COLLECTION, DEFAULT_COLLECTION)
         await self.async_refresh_history()
 
     async def async_clear_collection(self, name: str) -> None:
         """Clear a collection and delete only assets left without membership."""
         slug = await self.database.async_clear_collection(name)
         await self.storage.async_rebuild_collection(slug, [])
+        if name == self._screensaver_collection():
+            await self.async_refresh_screensaver_view()
         await self._async_purge_orphans()
         await self.async_refresh_history()
 
@@ -197,11 +208,15 @@ class ImporterRuntime:
         """Persist one entity-controlled config-entry option."""
         options = {**self.entry.options, key: value}
         self.hass.config_entries.async_update_entry(self.entry, options=options)
+        if key == CONF_SCREENSAVER_COLLECTION:
+            await self.async_refresh_screensaver_view()
+            self._notify()
 
     async def async_options_updated(self) -> None:
         """Apply changed options without tearing down an active import."""
         values = {**DEFAULT_OPTIONS, **self.entry.options}
         self.importer.set_concurrency(int(values[CONF_DOWNLOAD_CONCURRENCY]))
+        await self.async_refresh_screensaver_view()
         await self.async_refresh_history()
         self._notify()
 
@@ -233,6 +248,31 @@ class ImporterRuntime:
         for path in paths:
             await self.storage.async_discard(path)
         await self.async_rebuild_all_views()
+
+    async def async_refresh_screensaver_view(self) -> None:
+        """Materialize the selected photo collection for WallPanel."""
+        collection = self._screensaver_collection()
+        assets = await self.database.async_assets_for_collection(collection)
+        photos = [
+            asset
+            for asset in assets
+            if asset.kind is MediaKind.PHOTO and asset.renderable
+        ]
+        await self.storage.async_rebuild_view(Path("screensaver"), photos)
+
+    def _screensaver_collection(self) -> str:
+        """Return a valid configured screensaver collection."""
+        selected = str(
+            self.entry.options.get(
+                CONF_SCREENSAVER_COLLECTION,
+                DEFAULT_OPTIONS[CONF_SCREENSAVER_COLLECTION],
+            )
+        )
+        if selected in self.collections:
+            return selected
+        if DEFAULT_COLLECTION in self.collections:
+            return DEFAULT_COLLECTION
+        return self.collections[0] if self.collections else DEFAULT_COLLECTION
 
     async def _async_purge_orphans(self) -> None:
         orphans = await self.database.async_purge_orphans()
