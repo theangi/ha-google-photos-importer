@@ -86,6 +86,22 @@ Devices & services → Configure → Private GitHub updates**. Enter a fine-grai
 GitHub token restricted to this repository with **Contents: read-only**. The
 token is stored in the Home Assistant config entry and omitted from diagnostics.
 
+To create the token on GitHub:
+
+1. Open [Fine-grained personal access tokens](https://github.com/settings/personal-access-tokens/new).
+2. Give the token a descriptive name, such as **Home Assistant Google Photos updates**.
+3. Set **Resource owner** to the account that owns this repository.
+4. Under **Repository access**, choose **Only select repositories** and select
+   `ha-google-photos-importer`.
+5. Under **Repository permissions**, set **Contents** to **Read-only**. No other
+   repository permission is needed.
+6. Create the token, copy it once, and paste it into the integration's
+   **Private GitHub updates** settings in Home Assistant. Save the settings.
+   The token is not recoverable from Home Assistant after saving.
+
+Keep the token private. To replace or revoke it, create another token with the
+same restricted access, enter it in these settings, and then revoke the old one.
+
 Home Assistant checks GitHub hourly and offers newer tested versions in
 **Settings → Updates**. Install from there and restart Home Assistant to load the
 new code. Release downloads are verified against the SHA-256 digest published by
