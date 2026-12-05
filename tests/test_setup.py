@@ -48,14 +48,21 @@ async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) 
     entry = _entry()
     entry.add_to_hass(hass)
     registry = er.async_get(hass)
-    registry.async_get_or_create(
-        "sensor",
-        DOMAIN,
-        f"{entry.entry_id}_last_import",
-        config_entry=entry,
-        suggested_object_id="google_photos_last_import",
+    retired = (
+        ("sensor", "last_import", "google_photos_last_import"),
+        ("select", "year_filter", "photo_frame_history_year_filter"),
+        ("select", "fallback_mode", "photo_frame_history_fallback_mode"),
     )
-    assert registry.async_get("sensor.google_photos_last_import") is not None
+    for domain, key, object_id in retired:
+        entity_id = f"{domain}.{object_id}"
+        registry.async_get_or_create(
+            domain,
+            DOMAIN,
+            f"{entry.entry_id}_{key}",
+            config_entry=entry,
+            suggested_object_id=object_id,
+        )
+        assert registry.async_get(entity_id) is not None
     with (
         patch(
             "custom_components.google_photos_local_importer.async_get_config_entry_implementation",
@@ -71,7 +78,8 @@ async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) 
 
     assert entry.state is ConfigEntryState.LOADED
     assert entry.options == DEFAULT_OPTIONS
-    assert registry.async_get("sensor.google_photos_last_import") is None
+    for domain, _key, object_id in retired:
+        assert registry.async_get(f"{domain}.{object_id}") is None
     assert legacy_file.read_bytes() == b"existing library content"
     assert entry.runtime_data.storage.database_path.is_file()
     assert (tmp_path / "photo-frame" / "photos").is_dir()
