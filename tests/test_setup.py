@@ -20,6 +20,7 @@ from custom_components.google_photos_local_importer.const import (
     DEFAULT_OPTIONS,
     DOMAIN,
 )
+from custom_components.google_photos_local_importer.models import StorageError
 
 
 def _entry() -> MockConfigEntry:
@@ -41,8 +42,27 @@ def _entry() -> MockConfigEntry:
 @pytest.mark.asyncio
 async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) -> None:
     hass.config.media_dirs = {"local": str(tmp_path)}
+    legacy_file = tmp_path / "photo-frame" / "legacy" / "keep.jpg"
+    legacy_file.parent.mkdir(parents=True)
+    legacy_file.write_bytes(b"existing library content")
     entry = _entry()
     entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    retired = (
+        ("sensor", "last_import", "google_photos_last_import"),
+        ("select", "year_filter", "photo_frame_history_year_filter"),
+        ("select", "fallback_mode", "photo_frame_history_fallback_mode"),
+    )
+    for domain, key, object_id in retired:
+        entity_id = f"{domain}.{object_id}"
+        registry.async_get_or_create(
+            domain,
+            DOMAIN,
+            f"{entry.entry_id}_{key}",
+            config_entry=entry,
+            suggested_object_id=object_id,
+        )
+        assert registry.async_get(entity_id) is not None
     with (
         patch(
             "custom_components.google_photos_local_importer.async_get_config_entry_implementation",
@@ -58,6 +78,9 @@ async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) 
 
     assert entry.state is ConfigEntryState.LOADED
     assert entry.options == DEFAULT_OPTIONS
+    for domain, _key, object_id in retired:
+        assert registry.async_get(f"{domain}.{object_id}") is None
+    assert legacy_file.read_bytes() == b"existing library content"
     assert entry.runtime_data.storage.database_path.is_file()
     assert (tmp_path / "photo-frame" / "photos").is_dir()
     assert (tmp_path / "photo-frame" / "videos").is_dir()
@@ -87,6 +110,29 @@ async def test_config_flow_rejects_path_traversal(hass, tmp_path: Path) -> None:
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_ROOT_FOLDER: "invalid_folder"}
+
+
+@pytest.mark.asyncio
+async def test_config_flow_checks_storage_before_google_oauth(
+    hass, tmp_path: Path
+) -> None:
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "user"}
+    )
+    assert result["description_placeholders"]["destination_path"] == str(
+        tmp_path / "photo-frame"
+    )
+    with patch(
+        "custom_components.google_photos_local_importer.config_flow.resolve_library_path",
+        side_effect=StorageError("not writable"),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_MEDIA_DIR: "local", CONF_ROOT_FOLDER: "photo-frame"},
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_ROOT_FOLDER: "storage_not_writable"}
 
 
 @pytest.mark.asyncio
@@ -143,9 +189,7 @@ async def test_options_confirm_path_change_and_warn_about_duplicates(
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         flow = await hass.config_entries.options.async_init(entry.entry_id)
-        settings = await hass.config_entries.options.async_configure(
-            flow["flow_id"], {"next_step_id": "settings"}
-        )
+        settings = flow
         fields = {
             field.schema: field.default() for field in settings["data_schema"].schema
         }

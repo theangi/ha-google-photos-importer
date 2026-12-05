@@ -13,7 +13,8 @@ media into a local media directory. It uses Google's official
 - Writes local files below the configured folder: photos go in `photos/` and,
   when enabled, videos go in `videos/`.
 - Deduplicates repeated selections and resumes a Picker session after a Home
-  Assistant restart when that session is still valid.
+  Assistant restart when that session is still valid. An interrupted finalization
+  resumes from the local index even if the Picker has expired.
 - Offers public GitHub releases through the Home Assistant update entity; no
   GitHub token is needed.
 - Does not synchronize the library, browse albums, create collections, build
@@ -43,14 +44,35 @@ URL shown by Home Assistant.
    `custom_components/google_photos_local_importer` into
    `/config/custom_components/`.
 2. Restart Home Assistant.
-3. Configure Google Photos Picker API and an OAuth Web client in Google Cloud.
-   Use the exact redirect URI shown by Home Assistant.
-4. Add Google Photos Local Importer under **Settings → Devices & services**,
-   select the `local` media directory and complete Google's consent flow.
-5. To change the destination or enable videos, open the integration's
+3. Add Google Photos Local Importer under **Settings → Devices & services**.
+   Choose a Home Assistant media directory and folder. The form shows the
+   default destination and checks that the selected location is writable.
+4. When Home Assistant requests Application Credentials, open the linked Google
+   Cloud Console, create or select a project, enable **Google Photos Picker API**,
+   and create an OAuth client of type **Web application**. Use the exact redirect
+   URI shown by Home Assistant. The similarly named **Google Picker API** is a
+   different service. Enter the client ID and client secret in Home Assistant.
+5. Confirm the encrypted-storage requirement, then complete Google's consent
+   flow. To change the destination or enable videos, open the integration's
    **Configure** screen.
-6. Press **Import from Google Photos**, select items in Picker, and press
-   **Done**. Import progress is available in the import status sensor.
+6. Press **Import from Google Photos**. Open the link in the Home Assistant
+   notification, select items in Google Photos Picker, and press **Done**.
+   You can close the Picker tab after Done. If selection is still open, the
+   notification link returns to the same Picker session.
+
+The **Import status** sensor reports `waiting_for_selection`, `downloading`,
+`finalizing`, `completed`, `partial`, or an actionable error state. Its
+`message` attribute provides a readable status, while `current`, `total`, and
+`progress` show activity. After completion,
+`last_imported`, `last_already_present`, `last_skipped`, and `last_failed`
+summarize the selection. You can place this sensor and the import button on a
+dashboard with Home Assistant's built-in entity cards.
+
+If the Picker expires, start a new import. If Google access is revoked,
+complete the Home Assistant reauthentication flow. A storage error remains in
+the status sensor; check that the destination is writable and contains only
+files managed by this integration before retrying. Existing files in the
+configured output folders are preserved when an unrelated file is found.
 
 The OAuth scope is limited to
 `https://www.googleapis.com/auth/photospicker.mediaitems.readonly`. The Picker

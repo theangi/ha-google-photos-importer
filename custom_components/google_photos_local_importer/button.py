@@ -1,4 +1,4 @@
-"""Manual import and refresh buttons."""
+"""Manual import controls."""
 
 from __future__ import annotations
 

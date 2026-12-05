@@ -11,6 +11,29 @@ CONFIG_ENTRY_VERSION: Final = 2
 
 PLATFORMS: Final = ("button", "sensor", "update")
 
+# Entities removed from the importer when the old history/view features ended.
+RETIRED_ENTITY_KEYS: Final = frozenset(
+    {
+        "refresh_on_this_week",
+        "rebuild_views",
+        "history_window_days",
+        "history_minimum_photos",
+        "history_max_window_days",
+        "import_destination",
+        "history_mode",
+        "year_filter",
+        "fallback_mode",
+        "last_import",
+        "last_import_count",
+        "on_this_week_count",
+        "on_this_week_years",
+        "on_this_week_window",
+        "history_auto_expand",
+        "history_exact_years_ago",
+        "screensaver_collection",
+    }
+)
+
 PICKER_API_BASE: Final = "https://photospicker.googleapis.com/v1"
 GOOGLE_AUTH_URL: Final = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL: Final = "https://oauth2.googleapis.com/token"
@@ -74,6 +97,7 @@ class ImportState(StrEnum):
     LOGIN_REQUIRED = "login_required"
     LISTING = "listing"
     DOWNLOADING = "downloading"
+    FINALIZING = "finalizing"
     COMPLETED = "completed"
     PARTIAL = "partial"
     CANCELLED = "cancelled"

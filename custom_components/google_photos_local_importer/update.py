@@ -1,4 +1,4 @@
-"""Offer tested releases from the private integration repository."""
+"""Offer tested releases from the public integration repository."""
 
 import asyncio
 import ctypes

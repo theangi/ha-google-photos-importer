@@ -26,6 +26,7 @@ from custom_components.google_photos_local_importer.models import (
     PickedMediaItem,
     PickingSession,
     PollingConfig,
+    StorageError,
 )
 from custom_components.google_photos_local_importer.storage import MediaStorage
 
@@ -184,6 +185,99 @@ async def test_picker_to_local_pipeline_and_repeat_dedup(hass, tmp_path: Path) -
         assert (await database.async_library_stats())["assets"] == 1
         assert len(list((storage.views_dir / "photos").iterdir())) == 1
         assert api.deleted == ["session_1", "session_2"]
+    finally:
+        await manager.async_shutdown()
+        await database.async_close()
+
+
+@pytest.mark.asyncio
+async def test_restore_finishes_publication_after_picker_expiry(
+    hass, tmp_path: Path
+) -> None:
+    """An interrupted finalization does not depend on the Picker remaining open."""
+    storage = MediaStorage(hass, tmp_path / "photo-frame")
+    await storage.async_prepare()
+    database = LibraryDatabase(hass, storage.database_path)
+    await database.async_open()
+    await database.async_save_import(
+        "finalizing_session",
+        ImportState.WAITING_FOR_SELECTION,
+        "https://photos.google.com/picker/example",
+        datetime.now(UTC) - timedelta(minutes=1),
+    )
+    await database.async_update_import(
+        "finalizing_session",
+        state=ImportState.FINALIZING,
+        selected=2,
+        imported=1,
+        deduplicated=1,
+        clear_picker_uri=True,
+    )
+    published = 0
+
+    async def after_import() -> None:
+        nonlocal published
+        published += 1
+
+    manager = ImportManager(
+        hass,
+        ReadyApi(),  # type: ignore[arg-type]
+        database,
+        storage,
+        concurrency=1,
+        after_import=after_import,
+        on_auth_failure=lambda: None,
+    )
+    try:
+        await manager.async_restore()
+        assert published == 1
+        assert manager.status.state is ImportState.COMPLETED
+        assert manager.status.last_summary.imported == 1
+        assert manager.status.last_summary.deduplicated == 1
+        assert await database.async_resumable_import() is None
+    finally:
+        await database.async_close()
+
+
+@pytest.mark.asyncio
+async def test_failed_publication_recovers_on_next_import(hass, tmp_path: Path) -> None:
+    """An indexed download is published on retry without another download."""
+    storage = MediaStorage(hass, tmp_path / "photo-frame")
+    await storage.async_prepare()
+    database = LibraryDatabase(hass, storage.database_path)
+    await database.async_open()
+    api = ReadyApi()
+    attempts = 0
+
+    async def after_import() -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise StorageError("Output unavailable")
+        await storage.async_rebuild_output(await database.async_all_assets())
+
+    manager = ImportManager(
+        hass,
+        api,  # type: ignore[arg-type]
+        database,
+        storage,
+        concurrency=1,
+        after_import=after_import,
+        on_auth_failure=lambda: None,
+    )
+    try:
+        await manager.async_start()
+        assert manager._task is not None
+        await manager._task
+        assert manager.status.state is ImportState.ERROR
+        assert list((storage.views_dir / "photos").iterdir()) == []
+
+        await manager.async_start()
+        assert manager._task is not None
+        await manager._task
+        assert manager.status.state is ImportState.COMPLETED
+        assert manager.status.last_summary.deduplicated == 1
+        assert len(list((storage.views_dir / "photos").iterdir())) == 1
     finally:
         await manager.async_shutdown()
         await database.async_close()

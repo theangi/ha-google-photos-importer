@@ -47,6 +47,9 @@ def resolve_library_path(value: str, media_dirs: Iterable[str]) -> Path:
         parent = next((path for path in (root, *root.parents) if path.exists()), root)
         if not parent.is_dir() or not os.access(parent, os.W_OK | os.X_OK):
             raise StorageError("The library path is not writable")
+        for output in (root / "photos", root / "videos"):
+            if output.is_symlink() or (output.exists() and not output.is_dir()):
+                raise StorageError(f"Unsafe output folder: {output}")
     except (OSError, RuntimeError, ValueError) as err:
         raise StorageError("The library path could not be resolved") from err
     return root
@@ -92,7 +95,6 @@ class MediaStorage:
             self.staging_dir,
         ):
             path.mkdir(parents=True, exist_ok=True)
-        self._cleanup_view_workdirs()
         if not os.access(self.root, os.W_OK | os.X_OK):
             raise StorageError(f"Media root is not writable: {self.root}")
 
@@ -275,25 +277,48 @@ class MediaStorage:
             with suppress(OSError):
                 parent.rmdir()
 
-    async def async_rebuild_output(self, assets: Sequence[AssetRecord]) -> None:
+    async def async_rebuild_output(
+        self,
+        assets: Sequence[AssetRecord],
+        previous_assets: Sequence[AssetRecord] | None = None,
+    ) -> None:
         """Build the photo/video output in the configured folder."""
         renderable = [asset for asset in assets if asset.kind is MediaKind.PHOTO]
         videos = [asset for asset in assets if asset.kind is MediaKind.VIDEO]
-        await self.async_rebuild_view(Path("photos"), renderable)
-        await self.async_rebuild_view(Path("videos"), videos)
+        old_assets = assets if previous_assets is None else previous_assets
+        old_photos = [asset for asset in old_assets if asset.kind is MediaKind.PHOTO]
+        old_videos = [asset for asset in old_assets if asset.kind is MediaKind.VIDEO]
+        await self._hass.async_add_executor_job(
+            self._validate_output, tuple(old_photos), tuple(old_videos)
+        )
+        await self.async_rebuild_view(Path("photos"), renderable, old_photos)
+        await self.async_rebuild_view(Path("videos"), videos, old_videos)
+
+    def _validate_output(
+        self, photos: tuple[AssetRecord, ...], videos: tuple[AssetRecord, ...]
+    ) -> None:
+        self._validate_existing_view(self.views_dir / "photos", photos)
+        self._validate_existing_view(self.views_dir / "videos", videos)
 
     async def async_rebuild_view(
-        self, relative_view: Path, assets: Sequence[AssetRecord]
+        self,
+        relative_view: Path,
+        assets: Sequence[AssetRecord],
+        previous_assets: Sequence[AssetRecord] | None = None,
     ) -> None:
         """Replace a materialized zero-copy view."""
         await self._hass.async_add_executor_job(
             self._rebuild_view,
             relative_view,
             tuple(assets),
+            tuple(assets if previous_assets is None else previous_assets),
         )
 
     def _rebuild_view(
-        self, relative_view: Path, assets: tuple[AssetRecord, ...]
+        self,
+        relative_view: Path,
+        assets: tuple[AssetRecord, ...],
+        previous_assets: tuple[AssetRecord, ...],
     ) -> None:
         if relative_view.is_absolute() or ".." in relative_view.parts:
             raise StorageError("Unsafe view path")
@@ -314,7 +339,8 @@ class MediaStorage:
                     os.link(source, destination)
                 else:
                     destination.symlink_to(os.path.relpath(source, temporary))
-            if target.exists() or target.is_symlink():
+            self._validate_existing_view(target, previous_assets)
+            if target.exists():
                 os.replace(target, backup)
             os.replace(temporary, target)
             if backup.exists():
@@ -324,6 +350,28 @@ class MediaStorage:
             if backup.exists() and not target.exists():
                 os.replace(backup, target)
             raise
+
+    def _validate_existing_view(
+        self, target: Path, assets: Sequence[AssetRecord]
+    ) -> None:
+        if target.is_symlink():
+            raise StorageError(f"Output folder is a symlink: {target}")
+        if not target.exists():
+            return
+        if not target.is_dir():
+            raise StorageError(f"Output folder is not a directory: {target}")
+        expected = {_view_filename(asset): asset.local_path for asset in assets}
+        for existing in target.iterdir():
+            known_source = expected.get(existing.name)
+            if (
+                known_source is None
+                or not existing.is_file()
+                or not os.path.samefile(existing, known_source)
+            ):
+                raise StorageError(
+                    "Output folder contains files not managed by the importer: "
+                    f"{target}"
+                )
 
     async def async_remove_view(self, relative_view: Path) -> None:
         """Remove a managed view directory."""
@@ -344,25 +392,6 @@ class MediaStorage:
         for path in self.staging_dir.glob("*.part"):
             _ensure_within(path, self.staging_dir)
             path.unlink(missing_ok=True)
-
-    def _cleanup_view_workdirs(self) -> None:
-        candidates = sorted(
-            (
-                path
-                for output_dir in (self.views_dir / "photos", self.views_dir / "videos")
-                if output_dir.exists()
-                for path in output_dir.iterdir()
-                if path.name.startswith((".tmp-view-", ".old-view-"))
-            ),
-            key=lambda path: len(path.parts),
-            reverse=True,
-        )
-        for path in candidates:
-            _ensure_within(path, self.views_dir)
-            if path.is_symlink() or path.is_file():
-                path.unlink(missing_ok=True)
-            else:
-                shutil.rmtree(path, ignore_errors=True)
 
 
 def sanitize_filename(filename: str) -> str:

@@ -23,6 +23,7 @@ from custom_components.google_photos_local_importer.models import (
 )
 from custom_components.google_photos_local_importer.storage import (
     MediaStorage,
+    resolve_library_path,
     sanitize_filename,
     sanitize_folder_name,
 )
@@ -78,6 +79,7 @@ async def test_finalize_and_hardlink_or_symlink_view(fake_hass, tmp_path: Path) 
             photo_item(), staged, final_path
         )
         assert inserted
+        await storage.async_rebuild_output([asset])
         await storage.async_rebuild_output([asset])
     finally:
         await database.async_close()
@@ -167,10 +169,10 @@ async def test_transcoded_video_uses_local_response_mime(
 
 
 @pytest.mark.asyncio
-async def test_prepare_removes_interrupted_view_workdirs(
+async def test_prepare_preserves_unknown_files_in_output(
     fake_hass, tmp_path: Path
 ) -> None:
-    """Crash leftovers cannot retain hidden hardlinks indefinitely."""
+    """Names resembling temporary workdirs do not authorize deletion."""
     root = tmp_path / "photo-frame"
     storage = MediaStorage(fake_hass, root)
     await storage.async_prepare()
@@ -182,8 +184,8 @@ async def test_prepare_removes_interrupted_view_workdirs(
     (backup / "leftover").write_bytes(b"bytes")
 
     await MediaStorage(fake_hass, root).async_prepare()
-    assert not temporary.exists()
-    assert not backup.exists()
+    assert (temporary / "leftover").read_bytes() == b"bytes"
+    assert (backup / "leftover").read_bytes() == b"bytes"
 
 
 def test_filename_slug_and_traversal_protection(tmp_path: Path) -> None:
@@ -192,3 +194,39 @@ def test_filename_slug_and_traversal_protection(tmp_path: Path) -> None:
     assert sanitize_folder_name("Le mie Vacanze!") == "le-mie-vacanze"
     with pytest.raises(StorageError):
         sanitize_folder_name("../")
+
+
+@pytest.mark.asyncio
+async def test_rebuild_preserves_unmanaged_output(fake_hass, tmp_path: Path) -> None:
+    """An unrelated file in the user's photo folder is never replaced."""
+    root = tmp_path / "photo-frame"
+    photos = root / "photos"
+    photos.mkdir(parents=True)
+    personal = photos / "personal.jpg"
+    personal.write_bytes(b"personal photo")
+    storage = MediaStorage(fake_hass, root)
+    await storage.async_prepare()
+
+    with pytest.raises(StorageError, match="not managed"):
+        await storage.async_rebuild_output([])
+
+    assert personal.read_bytes() == b"personal photo"
+
+
+@pytest.mark.asyncio
+async def test_rebuild_rejects_symlinked_output(fake_hass, tmp_path: Path) -> None:
+    """A configured output folder cannot redirect writes elsewhere."""
+    root = tmp_path / "photo-frame"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (root / "photos").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(StorageError, match="Unsafe output folder"):
+        resolve_library_path(str(root), [str(tmp_path)])
+    storage = MediaStorage(fake_hass, root)
+    await storage.async_prepare()
+
+    with pytest.raises(StorageError, match="symlink"):
+        await storage.async_rebuild_output([])
+
+    assert (root / "photos").is_symlink()
