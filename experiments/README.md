@@ -12,5 +12,11 @@ file, the next selection recopies it at its deterministic path. Missing indexed
 files are restored on reselection. Those behaviors need to be accepted or
 changed before replacing the current storage implementation.
 
-Run only on a copy of a library. A real-library trial should check metadata,
-link behavior, disk space, interrupted writes, and rollback before any migration.
+Run only on a copy of a library. On 2026-12-05, an isolated trial copied the
+existing media within the same HA media volume, imported one photo and one
+video, repeated both selections, removed and restored an output, and reopened
+the index. SHA-256 contents and file modification times matched the copied
+sources. The original media hashes and hardlinks remained intact, and the trial
+directory was removed. The trial did not perform a migration. Migration,
+interrupted writes, disk-space limits, and rollback still need design and tests
+before this can replace the current implementation.

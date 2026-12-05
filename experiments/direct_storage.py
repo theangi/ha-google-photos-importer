@@ -59,7 +59,7 @@ class DirectStorage:
             with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stage:
                 staged_path = Path(stage.name)
             try:
-                shutil.copyfile(source, staged_path)
+                shutil.copy2(source, staged_path)
                 if sha256_file(staged_path) != digest:
                     raise ValueError("Source changed during copy")
                 try:

@@ -53,6 +53,7 @@ The Google Picker selection requires the user to act in their own Google account
 The current release retains the indexed storage design. `experiments/direct_storage.py` is an isolated prototype; it is not loaded by HA or included in the release ZIP. Continue this experiment in a separate later change.
 
 1. [x] Test the prototype with synthetic media, including retry, an interrupted index write, a missing indexed file, and a renamed output. Hash media in chunks so video import does not require holding the file in memory. The renamed file remains in place and the selected item is recopied to its deterministic path.
-2. [ ] Test on a **copy** of a real library in encrypted storage. Check original media and links, metadata, disk space, retries, interrupted migration, and rollback. Never run the prototype on the only copy.
-3. [ ] Decide whether moving or renaming an imported file should trigger a new copy. Document the chosen behavior and write migration/recovery tests before replacing the current storage implementation.
-4. [ ] Release direct storage separately only after those checks pass. It is not a gate for `v0.3.0`.
+2. [x] Test on a **copy** of the existing media within the HA media volume. On 2026-12-05, the trial copied 364 photo/video files, then checked one photo and one video, repeated selections, missing-file restoration, index reopen, hashes, modification times, and the original hardlinks. The temporary copy was removed and the originals remained readable.
+3. [ ] Confirm the media volume and backups satisfy the encrypted-storage requirement. Design and test disk-space limits, interrupted writes, a migration from the current index, and rollback. The copy trial did not cover migration.
+4. [ ] Decide whether moving or renaming an imported file should trigger a new copy. Document the chosen behavior and write migration/recovery tests before replacing the current storage implementation.
+5. [ ] Release direct storage separately only after those checks pass. It is not a gate for `v0.3.0`.
