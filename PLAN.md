@@ -27,7 +27,7 @@ The Google Picker selection requires the user to act in their own Google account
 4. [ ] **Repeat import:** Select one of the same photos again. Confirm it is counted as already present and that the visible files are not duplicated.
 5. [ ] **Recovery:** In an isolated test instance, simulate an interrupted finalization or a controlled publication failure, then retry. Confirm indexed files are reused and unrelated files in `photos/` or `videos/` are preserved. Record any error text and recovery instructions shown to the user. Do not inject a failure into the live library.
 6. [ ] **Screens:** Check the standard HA button, notification, and status sensor on desktop and mobile. Verify the English and Italian text against the actual screens. The sensor can be added to a dashboard using built-in HA entity cards.
-7. [ ] **Upgrade safety:** Compare a sample of the pre-upgrade library with the post-upgrade library. Confirm existing media is still readable. Record any remaining untested path or media format.
+7. [ ] **Upgrade safety:** Compare a sample of the pre-upgrade library with the post-upgrade library. Confirm existing media is still readable and retired history/weekly entities have disappeared from the registry. Record any remaining untested path or media format.
 
 ## 3. Finish the pull request and release
 

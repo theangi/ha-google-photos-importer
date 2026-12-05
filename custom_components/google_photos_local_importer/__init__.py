@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import (
     OAuth2Session,
@@ -26,6 +27,7 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
     PLATFORMS,
+    RETIRED_ENTITY_KEYS,
 )
 from .models import AuthenticationError, ImportAlreadyRunningError, StorageError
 from .runtime import ImporterRuntime
@@ -118,6 +120,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ImporterConfigEntry) -> 
     hass.data[DOMAIN][entry.entry_id] = runtime
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    _remove_retired_entities(hass, entry)
     runtime._notify()
     return True
 
@@ -169,3 +172,12 @@ def _runtime_for_call(hass: HomeAssistant) -> ImporterRuntime:
     if not isinstance(runtime, ImporterRuntime):
         raise ServiceValidationError("Invalid importer runtime")
     return runtime
+
+
+def _remove_retired_entities(hass: HomeAssistant, entry: ImporterConfigEntry) -> None:
+    """Discard registry entries for features removed from older installations."""
+    registry = er.async_get(hass)
+    retired_ids = {f"{entry.entry_id}_{key}" for key in RETIRED_ENTITY_KEYS}
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.platform == DOMAIN and entity.unique_id in retired_ids:
+            registry.async_remove(entity.entity_id)

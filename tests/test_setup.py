@@ -47,6 +47,15 @@ async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) 
     legacy_file.write_bytes(b"existing library content")
     entry = _entry()
     entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{entry.entry_id}_last_import",
+        config_entry=entry,
+        suggested_object_id="google_photos_last_import",
+    )
+    assert registry.async_get("sensor.google_photos_last_import") is not None
     with (
         patch(
             "custom_components.google_photos_local_importer.async_get_config_entry_implementation",
@@ -62,6 +71,7 @@ async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) 
 
     assert entry.state is ConfigEntryState.LOADED
     assert entry.options == DEFAULT_OPTIONS
+    assert registry.async_get("sensor.google_photos_last_import") is None
     assert legacy_file.read_bytes() == b"existing library content"
     assert entry.runtime_data.storage.database_path.is_file()
     assert (tmp_path / "photo-frame" / "photos").is_dir()
