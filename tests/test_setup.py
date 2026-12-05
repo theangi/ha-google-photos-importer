@@ -42,6 +42,9 @@ def _entry() -> MockConfigEntry:
 @pytest.mark.asyncio
 async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) -> None:
     hass.config.media_dirs = {"local": str(tmp_path)}
+    legacy_file = tmp_path / "photo-frame" / "legacy" / "keep.jpg"
+    legacy_file.parent.mkdir(parents=True)
+    legacy_file.write_bytes(b"existing library content")
     entry = _entry()
     entry.add_to_hass(hass)
     with (
@@ -59,6 +62,7 @@ async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) 
 
     assert entry.state is ConfigEntryState.LOADED
     assert entry.options == DEFAULT_OPTIONS
+    assert legacy_file.read_bytes() == b"existing library content"
     assert entry.runtime_data.storage.database_path.is_file()
     assert (tmp_path / "photo-frame" / "photos").is_dir()
     assert (tmp_path / "photo-frame" / "videos").is_dir()
