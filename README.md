@@ -17,6 +17,9 @@ media into a local media directory. It uses Google's official
   resumes from the local index even if the Picker has expired.
 - Offers public GitHub releases through the Home Assistant update entity; no
   GitHub token is needed.
+- Adds a **Google Photos** page in the Home Assistant sidebar with a read-only,
+  responsive grid for photos in the configured library, full-size preview, and
+  a shortcut to start an import.
 - Does not synchronize the library, browse albums, create collections, build
   date-based views, or provide media history.
 
@@ -25,6 +28,12 @@ with the standard `local` media directory. The private importer index and
 content-addressed source copies are stored in the hidden
 `.google_photos_local_importer/` folder inside it. The visible output folders
 are `photos/` and `videos/`.
+
+Open **Google Photos** in the Home Assistant sidebar to browse imported photos.
+The gallery reads only image files in the configured `photos/` folder, loads
+them in pages, and opens a full-size preview. It does not expose file deletion
+or folder management. The existing Home Assistant **Media** browser remains
+available for browsing the rest of the media directory.
 
 Changing the configured path leaves the old files in place. The options flow
 shows both paths and warns that importing the same items again may create

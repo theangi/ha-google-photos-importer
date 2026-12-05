@@ -1,0 +1,79 @@
+"""Read-only gallery path and file filtering tests."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from custom_components.google_photos_local_importer.gallery import (
+    _list_photos,
+    _media_url,
+)
+
+
+def test_list_photos_only_returns_images_from_managed_folder(tmp_path: Path) -> None:
+    photos = tmp_path / "photo-frame" / "photos"
+    photos.mkdir(parents=True)
+    (photos / "2026-02.jpg").write_bytes(b"new")
+    (photos / "2025-01.png").write_bytes(b"old")
+    (photos / "clip.mp4").write_bytes(b"video")
+    outside = tmp_path / "private.jpg"
+    outside.write_bytes(b"outside")
+    (photos / "outside.jpg").symlink_to(outside)
+    (photos / "managed.jpg").symlink_to(
+        tmp_path / "photo-frame" / ".index" / "asset.jpg"
+    )
+    managed = tmp_path / "photo-frame" / ".index" / "asset.jpg"
+    managed.parent.mkdir()
+    managed.write_bytes(b"managed")
+
+    items, total = _list_photos(tmp_path / "photo-frame")
+
+    assert total == 3
+    assert [item.name for item in items] == [
+        "managed.jpg",
+        "2026-02.jpg",
+        "2025-01.png",
+    ]
+
+
+def test_list_photos_ignores_missing_or_symlinked_output_folder(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "photo.jpg").write_bytes(b"outside")
+    root = tmp_path / "library"
+    root.mkdir()
+    (root / "photos").symlink_to(outside, target_is_directory=True)
+
+    assert _list_photos(root) == ([], 0)
+
+
+def test_media_url_stays_inside_configured_media_directory(tmp_path: Path) -> None:
+    media = tmp_path / "media"
+    root = media / "photo-frame"
+    photos = root / "photos"
+    photos.mkdir(parents=True)
+    image = photos / "a photo.jpg"
+    image.write_bytes(b"image")
+    hass = SimpleNamespace(config=SimpleNamespace(media_dirs={"local": str(media)}))
+
+    assert (
+        _media_url(hass, root, image) == "/media/local/photo-frame/photos/a%20photo.jpg"
+    )
+
+
+def test_media_url_rejects_symlink_escaping_library(tmp_path: Path) -> None:
+    media = tmp_path / "media"
+    root = media / "photo-frame"
+    photos = root / "photos"
+    photos.mkdir(parents=True)
+    outside = tmp_path / "secret.jpg"
+    outside.write_bytes(b"secret")
+    image = photos / "photo.jpg"
+    image.symlink_to(outside)
+    hass = SimpleNamespace(config=SimpleNamespace(media_dirs={"local": str(media)}))
+
+    with pytest.raises(ValueError, match="escaped"):
+        _media_url(hass, root, image)
