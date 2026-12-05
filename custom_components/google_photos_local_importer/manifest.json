@@ -1,6 +1,7 @@
 {
   "domain": "google_photos_local_importer",
   "name": "Google Photos Local Importer",
+  "after_dependencies": ["http"],
   "codeowners": ["@theangi"],
   "config_flow": true,
   "dependencies": ["application_credentials"],
