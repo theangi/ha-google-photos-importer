@@ -29,6 +29,11 @@ from .const import (
     PLATFORMS,
     RETIRED_ENTITY_KEYS,
 )
+from .gallery import (
+    async_remove_gallery,
+    async_setup_gallery,
+    async_setup_gallery_resources,
+)
 from .models import AuthenticationError, ImportAlreadyRunningError, StorageError
 from .runtime import ImporterRuntime
 from .storage import MediaStorage, resolve_library_path
@@ -44,6 +49,9 @@ SERVICE_DELETE_ALL = "delete_all_local_data"
 async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
     """Register the import controls."""
     hass.data.setdefault(DOMAIN, {})
+    if not hass.data.get(f"{DOMAIN}_gallery_resources"):
+        await async_setup_gallery_resources(hass)
+        hass.data[f"{DOMAIN}_gallery_resources"] = True
     if hass.services.has_service(DOMAIN, SERVICE_START_IMPORT):
         return True
 
@@ -118,6 +126,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ImporterConfigEntry) -> 
         await runtime.async_unload()
         raise ConfigEntryNotReady(str(err)) from err
     hass.data[DOMAIN][entry.entry_id] = runtime
+    await async_setup_gallery(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _remove_retired_entities(hass, entry)
@@ -130,6 +139,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ImporterConfigEntry) ->
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if not unloaded:
         return False
+    async_remove_gallery(hass)
     await entry.runtime_data.async_unload()
     hass.data[DOMAIN].pop(entry.entry_id, None)
     return True

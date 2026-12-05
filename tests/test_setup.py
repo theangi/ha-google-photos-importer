@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
@@ -78,6 +79,7 @@ async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) 
 
     assert entry.state is ConfigEntryState.LOADED
     assert entry.options == DEFAULT_OPTIONS
+    assert "google-photos" in hass.data[DATA_PANELS]
     for domain, _key, object_id in retired:
         assert registry.async_get(f"{domain}.{object_id}") is None
     assert legacy_file.read_bytes() == b"existing library content"
@@ -96,6 +98,7 @@ async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) 
         "update.google_photos_local_importer",
     }
     assert await hass.config_entries.async_unload(entry.entry_id)
+    assert "google-photos" not in hass.data[DATA_PANELS]
 
 
 @pytest.mark.asyncio
