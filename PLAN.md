@@ -1,45 +1,58 @@
-# Google Photos Local Importer — implementation plan
+# v0.3.0: checklist to test and release
 
-Start from v0.2.0. Complete the steps in order. The first release improves import safety, setup, and maintenance. Evaluate direct storage separately with a copy of an existing library.
+This file is the handoff for finishing v0.3.0. Follow the steps in order. A checked box means it was verified; an unchecked box is still required. Record the date and result beside each manual test. Do not mark the release complete solely because CI passes.
 
-## 1. Protect local files and report completion accurately
+## Current state (2026-12-05)
 
-- [x] In storage.py, verify ownership of existing photos/ and videos/ before replacing either directory. Recognize existing managed links from the index. Stop with an actionable error if a directory is a symlink or contains an unrecognized entry. Preserve files and verify ownership before any cleanup that would delete them.
-- [x] In importer.py, add a finalizing state. Publish output before persisting a successful or partial result. Keep the error visible if publication fails and make retry recover already indexed files without downloading them again.
-- [x] Add regression tests for existing managed output, unrelated files, publication failure and successful retry.
+- [x] Import safety, finalization recovery, setup validation, status summary, documentation, translations, and regression tests are implemented on `feature/importer-ux-v0.3.0`.
+- [x] `manifest.json` and `pyproject.toml` both say `0.3.0`; release notes are in `docs/releases/v0.3.0.md`.
+- [x] Local Ruff, mypy, and pytest checks passed (43 tests). The PR's `quality`, `hassfest`, and `hacs` checks passed. `main` requires those checks.
+- [x] Weekly Dependabot PRs for uv and GitHub Actions, pinned actions, and a scheduled Home Assistant compatibility job are configured.
+- [ ] PR [#1](https://github.com/theangi/ha-google-photos-importer/pull/1) is still a draft. It has not been merged, and there is no verified `v0.3.0` release or HA update notification yet.
 
-## 2. Make subsequent imports easy to follow
+## 1. Prepare the real Home Assistant test
 
-- [ ] Use **Import from Google Photos** as the documented entry point. Keep the service available for automation and share session and error handling across entry points.
-- [ ] While waiting for selection, show a link to reopen the same Picker and tell the user to press **Done** there. Closing the tab after Done should leave the import running in HA.
-- [ ] After selection, expose progress (items processed out of total), indicate that it may take a few minutes, and show **Finalizing** while publishing files. Clear progress on success and summarize newly imported, already present and skipped items. Keep partial results or errors visible with specific recovery instructions for expired sessions, revoked access and storage problems.
-- [ ] Verify the standard HA button and notification on desktop and mobile. Document the sensor as a dashboard building block. If shipping a custom card, package it with the integration and verify the same states there.
+1. [ ] Make a current backup of Home Assistant configuration and the configured media folder. Check that the backup can be read. The existing library must remain available throughout the upgrade.
+2. [ ] Confirm encrypted persistent storage covers both HA configuration (including OAuth tokens) and the configured media path, and that backups containing them are encrypted. The integration does not provide encryption at rest itself; see `README.md`.
+3. [ ] The user authorizes installation of the test version on the live instance and a **Home Assistant Core restart**. This explicit approval is required by the local HA runbook. Do not infer it from approval to edit the repository.
+4. [ ] Install the branch's integration files as the test version and restart Core. Verify that HA loads the integration without errors and reports version `0.3.0`. Preserve the prior version for rollback.
 
-## 3. Guide the first setup
+## 2. Exercise the user journey
 
-- [ ] Show the resolved destination, defaulting to /media/photo-frame where available. Share path validation across setup, options and entry loading. Check writability before Google consent. Preserve the path-change duplicate warning and keep videos off by default.
-- [ ] Guide users without Application Credentials through enabling the Picker API, creating a Web OAuth client, copying the exact redirect URI and resuming setup. Verify the instructions from a clean HA instance with no credentials. Keep the encrypted-storage confirmation before consent.
-- [ ] After authorization, point directly to the first import. Check the README and both EN/IT translations against the actual screens.
+The Google Picker selection requires the user to act in their own Google account. The agent can inspect HA state and files before and after each action. Avoid storing Google credentials or personal media in this repository.
 
-## 4. Automate maintenance and verify the release
+1. [ ] **Setup:** On a clean HA test instance without saved Application Credentials, verify that the form shows the resolved destination, validates a writable path before Google consent, explains the Photos Picker API and exact OAuth redirect URI, and keeps videos disabled by default. If a clean instance is unavailable, record this as unverified rather than claiming the test passed.
+2. [ ] **First import:** Press the standard **Import from Google Photos** button, open the HA notification link, select a small photo set, and press **Done** in Picker. Verify that closing the Picker tab after Done leaves the import running in HA.
+3. [ ] **Progress:** Check `waiting_for_selection`, processed/total progress, the message asking the user to wait a few minutes, and `finalizing`. On completion, confirm the destination files exist **before** the status reports success. Record imported, already present, skipped, and failed counts.
+4. [ ] **Repeat import:** Select one of the same photos again. Confirm it is counted as already present and that the visible files are not duplicated.
+5. [ ] **Recovery:** In an isolated test instance, simulate an interrupted finalization or a controlled publication failure, then retry. Confirm indexed files are reused and unrelated files in `photos/` or `videos/` are preserved. Record any error text and recovery instructions shown to the user. Do not inject a failure into the live library.
+6. [ ] **Screens:** Check the standard HA button, notification, and status sensor on desktop and mobile. Verify the English and Italian text against the actual screens. The sensor can be added to a dashboard using built-in HA entity cards.
+7. [ ] **Upgrade safety:** Compare a sample of the pre-upgrade library with the post-upgrade library. Confirm existing media is still readable. Record any remaining untested path or media format.
 
-- [ ] Configure weekly dependency PRs for Python tooling and GitHub Actions. Ensure Python updates include uv.lock. Pin action revisions and require green CI before merging dependency PRs.
-- [ ] Keep the locked minimum supported HA environment in CI. Add a scheduled compatibility run against stable HA with a matching test plugin, without changing the baseline lockfile.
-- [ ] Run the local checks below. Exercise a real account from setup through first import, repeat selection, and a partial or failed import. Confirm files appear before success and existing media survive the upgrade.
+## 3. Finish the pull request and release
 
-```bash
-uv sync --extra dev --locked
-uv run ruff check custom_components tests
-uv run ruff format --check custom_components tests
-uv run mypy custom_components/google_photos_local_importer
-uv run pytest
-git diff --check
-```
+1. [ ] Run the local checks again after the final code or documentation edit:
 
-- [ ] Pick the next version (proposed v0.3.0), align manifest.json and pyproject.toml, refresh the lockfile if needed, and add docs/releases/v0.3.0.md. Review the outgoing diff and confirm it contains no credentials or local instance details.
-- [ ] Commit and push with the repo helper. Watch GitHub Actions through quality, hassfest, HACS and release. Verify the public release contains google_photos_local_importer.zip with the intended manifest version, then check that Home Assistant advertises it through the update entity.
+   ```bash
+   uv sync --extra dev --locked
+   uv run ruff check custom_components tests
+   uv run ruff format --check custom_components tests
+   uv run mypy custom_components/google_photos_local_importer
+   uv run pytest
+   git diff --check
+   ```
 
-## 5. Evaluate direct storage for a later release
+2. [ ] Review the outgoing diff and release archive for credentials, hostnames, local paths, private files, and personal media. Confirm `experiments/` is not packaged into the integration ZIP.
+3. [ ] Commit and push any remaining changes with `./scripts/commit-and-push.sh "<emoji> <imperative phrase>"`. Update PR #1 with the real-test results and mark it ready for review.
+4. [ ] Confirm the PR's `quality`, `hassfest`, and `hacs` checks are green. Merge PR #1 into `main`.
+5. [ ] Watch the `main` workflow's `release` job. It creates tag `v0.3.0` and `google_photos_local_importer.zip` from the tested commit. Open the public release and inspect the ZIP's `manifest.json` version and contents.
+6. [ ] Check the Home Assistant update entity or HACS for the new version. If no update appears, inspect repository metadata, HACS refresh timing, and HA logs before claiming the release is available to HA. Install the update only after HA offers the expected `0.3.0` version and verify the installed version afterward.
 
-- [ ] Prototype saving directly to photos/ and videos/ with a small index for deduplication and recovery. Decide how missing or renamed files affect deduplication.
-- [ ] On a copy of a real library, check that existing links and originals remain usable, retries do not duplicate data, and an interrupted upgrade can be resumed or rolled back. Ship this separately only when those checks pass.
+## 4. Direct storage: separate later release
+
+The current release retains the indexed storage design. `experiments/direct_storage.py` is an isolated prototype; it is not loaded by HA or included in the release ZIP. Continue this experiment in a separate later change.
+
+1. [x] Test the prototype with synthetic media, including retry, an interrupted index write, a missing indexed file, and a renamed output. Hash media in chunks so video import does not require holding the file in memory. The renamed file remains in place and the selected item is recopied to its deterministic path.
+2. [ ] Test on a **copy** of a real library in encrypted storage. Check original media and links, metadata, disk space, retries, interrupted migration, and rollback. Never run the prototype on the only copy.
+3. [ ] Decide whether moving or renaming an imported file should trigger a new copy. Document the chosen behavior and write migration/recovery tests before replacing the current storage implementation.
+4. [ ] Release direct storage separately only after those checks pass. It is not a gate for `v0.3.0`.
