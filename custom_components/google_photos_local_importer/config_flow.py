@@ -37,8 +37,7 @@ from .const import (
     PICKER_SCOPE,
     PRIVACY_URL,
 )
-from .models import ImportAlreadyRunningError, StorageError
-from .runtime import ImporterRuntime
+from .models import StorageError
 from .storage import resolve_library_path, sanitize_folder_name
 
 _LOGGER = logging.getLogger(__name__)
@@ -98,7 +97,13 @@ class GooglePhotosLocalImporterConfigFlow(
                         ): str,
                     }
                 ),
-                description_placeholders={"privacy_url": PRIVACY_URL},
+                description_placeholders={
+                    "privacy_url": PRIVACY_URL,
+                    "destination_path": str(
+                        Path(self.hass.config.media_dirs[default_media])
+                        / DEFAULT_ROOT_FOLDER
+                    ),
+                },
             )
         try:
             root = sanitize_folder_name(str(user_input[CONF_ROOT_FOLDER]))
@@ -112,7 +117,39 @@ class GooglePhotosLocalImporterConfigFlow(
                     }
                 ),
                 errors={CONF_ROOT_FOLDER: "invalid_folder"},
-                description_placeholders={"privacy_url": PRIVACY_URL},
+                description_placeholders={
+                    "privacy_url": PRIVACY_URL,
+                    "destination_path": str(
+                        Path(
+                            self.hass.config.media_dirs[str(user_input[CONF_MEDIA_DIR])]
+                        )
+                        / DEFAULT_ROOT_FOLDER
+                    ),
+                },
+            )
+        destination = (
+            Path(self.hass.config.media_dirs[str(user_input[CONF_MEDIA_DIR])]) / root
+        )
+        try:
+            await self.hass.async_add_executor_job(
+                resolve_library_path,
+                str(destination),
+                self.hass.config.media_dirs.values(),
+            )
+        except StorageError:
+            return self.async_show_form(
+                step_id="user",
+                data_schema=vol.Schema(
+                    {
+                        vol.Required(CONF_MEDIA_DIR): vol.In(media_dirs),
+                        vol.Required(CONF_ROOT_FOLDER): str,
+                    }
+                ),
+                errors={CONF_ROOT_FOLDER: "storage_not_writable"},
+                description_placeholders={
+                    "privacy_url": PRIVACY_URL,
+                    "destination_path": str(destination),
+                },
             )
         self._storage_data = {
             CONF_MEDIA_DIR: str(user_input[CONF_MEDIA_DIR]),
@@ -196,19 +233,16 @@ class GooglePhotosLocalImporterConfigFlow(
 
 
 class ImporterOptionsFlow(OptionsFlow):
-    """Configure importer behavior or start an interactive import."""
+    """Configure destination and media types."""
 
     def __init__(self) -> None:
         self._pending_options: dict[str, Any] | None = None
 
     async def async_step_init(
-        self, _user_input: dict[str, Any] | None = None
+        self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Show the two intentional options workflows."""
-        return self.async_show_menu(
-            step_id="init",
-            menu_options=["settings", "import_media"],
-        )
+        """Open settings directly from the integration's Configure button."""
+        return await self.async_step_settings(user_input)
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
@@ -285,35 +319,3 @@ class ImporterOptionsFlow(OptionsFlow):
         return self.async_create_entry(
             title="", data=self._pending_options or dict(self.config_entry.options)
         )
-
-    async def async_step_import_media(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Start Picker and expose the official external URL."""
-        runtime: ImporterRuntime = self.config_entry.runtime_data
-        if user_input is None:
-            return self.async_show_form(
-                step_id="import_media",
-                data_schema=vol.Schema({}),
-            )
-        try:
-            session = await runtime.importer.async_start()
-        except ImportAlreadyRunningError:
-            return self.async_show_form(
-                step_id="import_media",
-                data_schema=vol.Schema({}),
-                errors={"base": "import_already_running"},
-            )
-        picker_uri = session.picker_uri
-        assert picker_uri is not None  # Enforced by async_create_session.
-        return self.async_show_form(
-            step_id="picker_ready",
-            data_schema=vol.Schema({}),
-            description_placeholders={"picker_uri": picker_uri},
-        )
-
-    async def async_step_picker_ready(
-        self, _user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Close options; the durable import continues in the background."""
-        return self.async_create_entry(title="", data=dict(self.config_entry.options))

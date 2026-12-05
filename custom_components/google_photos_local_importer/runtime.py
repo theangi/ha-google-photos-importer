@@ -97,10 +97,12 @@ class ImporterRuntime:
 
     async def async_delete_all_local_data(self) -> None:
         """Erase indexed local media after an explicit service confirmation."""
+        assets = await self.database.async_all_assets()
+        await self.storage.async_rebuild_output([], previous_assets=assets)
         paths = await self.database.async_delete_all_data()
         for path in paths:
             await self.storage.async_discard(path)
-        await self.async_rebuild_all_views()
+        await self.async_refresh_stats()
 
     async def async_options_updated(self) -> None:
         """Apply importer settings that do not require a reload."""

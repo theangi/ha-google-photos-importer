@@ -27,7 +27,7 @@ from .const import (
     DOMAIN,
     PLATFORMS,
 )
-from .models import ImportAlreadyRunningError, StorageError
+from .models import AuthenticationError, ImportAlreadyRunningError, StorageError
 from .runtime import ImporterRuntime
 from .storage import MediaStorage, resolve_library_path
 
@@ -51,6 +51,10 @@ async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
             session = await runtime.importer.async_start()
         except ImportAlreadyRunningError as err:
             raise ServiceValidationError(str(err)) from err
+        except AuthenticationError as err:
+            raise ServiceValidationError(
+                "Reconnect Google in Home Assistant, then try again"
+            ) from err
         return {
             "picker_uri": session.picker_uri,
             "expires_at": session.expire_time.isoformat(),

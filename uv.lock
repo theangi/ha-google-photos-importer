@@ -1070,7 +1070,7 @@ wheels = [
 
 [[package]]
 name = "ha-google-photos-local-importer"
-version = "0.2.0"
+version = "0.3.0"
 source = { virtual = "." }
 
 [package.optional-dependencies]
@@ -1086,7 +1086,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "homeassistant", marker = "extra == 'dev'", specifier = ">=2026.8.0,<2026.9.0" },
+    { name = "homeassistant", marker = "extra == 'dev'", specifier = ">=2026.8.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.17" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.4" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.1" },

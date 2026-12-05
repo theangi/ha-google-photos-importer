@@ -7,7 +7,7 @@
     "step": {
       "user": {
         "title": "Scegli dove salvare i contenuti",
-        "description": "Scegli la directory e la cartella per i contenuti locali. I contenuti selezionati vengono copiati in Home Assistant e non vengono caricati né condivisi. Prima di aprire Google OAuth dovrai confermare che la cifratura protegge sia questo percorso sia la configurazione di Home Assistant che contiene i token OAuth. Consulta l’informativa su [privacy e gestione dei dati]({privacy_url}).",
+        "description": "I file selezionati verranno salvati in {destination_path}. Scegli una cartella media di Home Assistant. Prima di Google OAuth, conferma che la crittografia del disco protegga questo percorso e la configurazione di Home Assistant. Leggi la [nota sulla privacy]({privacy_url}).",
         "data": {
           "media_dir": "Directory media",
           "root_folder": "Cartella importer"
@@ -27,7 +27,8 @@
     },
     "error": {
       "invalid_folder": "Scegli un nome di cartella relativo sicuro.",
-      "encrypted_storage_required": "Conferma la cifratura dello storage per continuare con Google OAuth."
+      "encrypted_storage_required": "Conferma la cifratura dello storage per continuare con Google OAuth.",
+      "storage_not_writable": "Il percorso media selezionato non è scrivibile. Controlla la cartella e i permessi di Home Assistant."
     },
     "abort": {
       "single_instance_allowed": "È possibile configurare un solo importer.",
@@ -37,12 +38,6 @@
   },
   "options": {
     "step": {
-      "init": {
-        "menu_options": {
-          "settings": "Impostazioni importer",
-          "import_media": "Importa da Google Foto"
-        }
-      },
       "settings": {
         "title": "Impostazioni importer",
         "description": "Scegli un percorso assoluto e scrivibile all’interno di una directory media di Home Assistant. Il valore predefinito è /media/photo-frame. Se cambi percorso, i file restano nella cartella precedente; reimportarli può creare duplicati.",
@@ -54,14 +49,6 @@
       "path_change_confirm": {
         "title": "Conferma cambio percorso",
         "description": "Il percorso precedente era {previous_path}; il nuovo sarà {new_path}. I file esistenti restano nella cartella precedente. Reimportare le stesse selezioni può creare duplicati. Se necessario, controlla e ripulisci manualmente la vecchia cartella. Invia per confermare."
-      },
-      "import_media": {
-        "title": "Importa da Google Foto",
-        "description": "Crea una sessione Picker, seleziona foto o video e premi Fine. L’importazione continua in background."
-      },
-      "picker_ready": {
-        "title": "Sessione Picker pronta",
-        "description": "[Apri Google Photos Picker]({picker_uri}), seleziona i contenuti e premi Fine. L’importazione continua in background, quindi puoi chiudere questa finestra."
       }
     },
     "error": {

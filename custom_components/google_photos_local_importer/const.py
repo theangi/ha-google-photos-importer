@@ -74,6 +74,7 @@ class ImportState(StrEnum):
     LOGIN_REQUIRED = "login_required"
     LISTING = "listing"
     DOWNLOADING = "downloading"
+    FINALIZING = "finalizing"
     COMPLETED = "completed"
     PARTIAL = "partial"
     CANCELLED = "cancelled"

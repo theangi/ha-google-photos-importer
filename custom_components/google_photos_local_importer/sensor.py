@@ -9,11 +9,12 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfInformation
+from homeassistant.const import UnitOfInformation
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import ImporterConfigEntry
+from .const import ImportState
 from .entity import ImporterEntity
 from .runtime import ImporterRuntime
 
@@ -53,7 +54,6 @@ class ImportStatusSensor(ImporterEntity, SensorEntity):
     _attr_translation_key = "import_status"
     _attr_suggested_object_id = "google_photos_import_status"
     _attr_icon = "mdi:cloud-download"
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, runtime: ImporterRuntime) -> None:
         super().__init__(runtime, "import_status")
@@ -68,6 +68,7 @@ class ImportStatusSensor(ImporterEntity, SensorEntity):
         """Return small status metadata, never file paths or tokens."""
         status = self.runtime.importer.status
         return {
+            "message": self._status_message(),
             "picker_uri": status.picker_uri,
             "expires_at": (
                 status.expires_at.isoformat() if status.expires_at else None
@@ -76,7 +77,37 @@ class ImportStatusSensor(ImporterEntity, SensorEntity):
             "current": status.current,
             "total": status.total,
             "last_error": status.last_error,
+            "last_imported": status.last_summary.imported,
+            "last_already_present": status.last_summary.deduplicated,
+            "last_skipped": status.last_summary.skipped,
+            "last_failed": status.last_summary.failed,
         }
+
+    def _status_message(self) -> str:
+        status = self.runtime.importer.status
+        if status.state is ImportState.WAITING_FOR_SELECTION:
+            return "Select photos in Google Photos and press Done."
+        if status.state is ImportState.DOWNLOADING:
+            return (
+                f"Importing {status.current} of {status.total} items. "
+                "This may take a few minutes."
+            )
+        if status.state is ImportState.FINALIZING:
+            return "Finalizing local files. Please wait a moment."
+        if status.state in (ImportState.COMPLETED, ImportState.PARTIAL):
+            summary = status.last_summary
+            return (
+                f"Imported {summary.imported}, already present "
+                f"{summary.deduplicated}, skipped {summary.skipped}, "
+                f"failed {summary.failed}."
+            )
+        if status.state is ImportState.EXPIRED:
+            return "The selection expired. Start a new import."
+        if status.state is ImportState.LOGIN_REQUIRED:
+            return "Reconnect Google in Home Assistant, then try again."
+        if status.state is ImportState.ERROR:
+            return "Import failed. Check the error and storage path, then retry."
+        return status.state.value.replace("_", " ").capitalize()
 
 
 class LibraryStatSensor(ImporterEntity, SensorEntity):

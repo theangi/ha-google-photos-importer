@@ -107,6 +107,37 @@ class ImportManager:
         if unfinished is None:
             self._notify()
             return
+        if unfinished["state"] == ImportState.FINALIZING:
+            session_id = str(unfinished["session_id"])
+            self.status.state = ImportState.FINALIZING
+            self._notify()
+            try:
+                await self._after_import()
+            except Exception as err:
+                self.status.state = ImportState.ERROR
+                self.status.last_error = str(err)
+                await self._database.async_update_import(
+                    session_id, state=ImportState.ERROR, error=str(err)
+                )
+            else:
+                failed = int(unfinished["failed_count"])
+                state = ImportState.PARTIAL if failed else ImportState.COMPLETED
+                self.status.last_summary = ImportSummary(
+                    selected=int(unfinished["selected_count"]),
+                    imported=int(unfinished["imported_count"]),
+                    deduplicated=int(unfinished["deduplicated_count"]),
+                    skipped=int(unfinished["skipped_count"]),
+                    failed=failed,
+                )
+                self.status.state = state
+                if state is ImportState.COMPLETED:
+                    self.status.current = 0
+                    self.status.total = 0
+                    self.status.progress = 0.0
+                await self._database.async_update_import(session_id, state=state)
+                await self._database.async_delete_import(session_id)
+            self._notify()
+            return
         expires_at = datetime.fromisoformat(str(unfinished["expire_time"]))
         if expires_at <= datetime.now(UTC):
             await self._database.async_update_import(
@@ -267,12 +298,23 @@ class ImportManager:
 
             summary = await self._async_import_items(session_id, items, skipped_by_type)
             self.status.last_summary = summary
+            self.status.state = ImportState.FINALIZING
+            self._notify()
+            await self._database.async_update_import(
+                session_id,
+                state=ImportState.FINALIZING,
+                selected=summary.selected,
+                imported=summary.imported,
+                deduplicated=summary.deduplicated,
+                skipped=summary.skipped,
+                failed=summary.failed,
+                clear_picker_uri=True,
+            )
+            await self._after_import()
             state = ImportState.PARTIAL if summary.failed else ImportState.COMPLETED
-            self.status.state = state
             self.status.last_error = (
                 f"{summary.failed} selected item(s) failed" if summary.failed else None
             )
-            self.status.progress = 100.0
             await self._database.async_update_import(
                 session_id,
                 state=state,
@@ -284,7 +326,12 @@ class ImportManager:
                 error=self.status.last_error,
                 clear_picker_uri=True,
             )
-            await self._after_import()
+            if state is ImportState.COMPLETED:
+                self.status.current = 0
+                self.status.total = 0
+                self.status.progress = 0.0
+            self.status.state = state
+            self._notify()
             try:
                 await self._api.async_delete_session(session_id)
             except ApiError:

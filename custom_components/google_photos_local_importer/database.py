@@ -495,6 +495,7 @@ _ACTIVE_IMPORT_STATES = {
     ImportState.WAITING_FOR_SELECTION,
     ImportState.LISTING,
     ImportState.DOWNLOADING,
+    ImportState.FINALIZING,
 }
 
 

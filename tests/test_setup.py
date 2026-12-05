@@ -20,6 +20,7 @@ from custom_components.google_photos_local_importer.const import (
     DEFAULT_OPTIONS,
     DOMAIN,
 )
+from custom_components.google_photos_local_importer.models import StorageError
 
 
 def _entry() -> MockConfigEntry:
@@ -90,6 +91,29 @@ async def test_config_flow_rejects_path_traversal(hass, tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_config_flow_checks_storage_before_google_oauth(
+    hass, tmp_path: Path
+) -> None:
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "user"}
+    )
+    assert result["description_placeholders"]["destination_path"] == str(
+        tmp_path / "photo-frame"
+    )
+    with patch(
+        "custom_components.google_photos_local_importer.config_flow.resolve_library_path",
+        side_effect=StorageError("not writable"),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_MEDIA_DIR: "local", CONF_ROOT_FOLDER: "photo-frame"},
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_ROOT_FOLDER: "storage_not_writable"}
+
+
+@pytest.mark.asyncio
 async def test_config_flow_requires_encrypted_storage_confirmation_before_oauth(
     hass, tmp_path: Path
 ) -> None:
@@ -143,9 +167,7 @@ async def test_options_confirm_path_change_and_warn_about_duplicates(
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         flow = await hass.config_entries.options.async_init(entry.entry_id)
-        settings = await hass.config_entries.options.async_configure(
-            flow["flow_id"], {"next_step_id": "settings"}
-        )
+        settings = flow
         fields = {
             field.schema: field.default() for field in settings["data_schema"].schema
         }

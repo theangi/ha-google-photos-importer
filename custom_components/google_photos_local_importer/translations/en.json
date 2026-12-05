@@ -7,7 +7,7 @@
     "step": {
       "user": {
         "title": "Choose local media storage",
-        "description": "Choose the local media directory and folder. Selected media is copied to Home Assistant and is not uploaded or shared. Before Google OAuth, you must confirm that encrypted storage protects both this media path and the Home Assistant configuration containing OAuth tokens. See the [privacy and data management notice]({privacy_url}).",
+        "description": "Selected media will be saved under {destination_path}. Choose a Home Assistant media directory and folder. Before Google OAuth, confirm that encrypted storage protects this path and Home Assistant configuration. See the [privacy notice]({privacy_url}).",
         "data": {
           "media_dir": "Media directory",
           "root_folder": "Importer folder"
@@ -27,7 +27,8 @@
     },
     "error": {
       "invalid_folder": "Choose a safe relative folder name.",
-      "encrypted_storage_required": "Confirm encrypted storage to continue to Google OAuth."
+      "encrypted_storage_required": "Confirm encrypted storage to continue to Google OAuth.",
+      "storage_not_writable": "The selected media path is not writable. Check the directory and Home Assistant permissions."
     },
     "abort": {
       "single_instance_allowed": "Only one importer can be configured.",
@@ -37,12 +38,6 @@
   },
   "options": {
     "step": {
-      "init": {
-        "menu_options": {
-          "settings": "Importer settings",
-          "import_media": "Import from Google Photos"
-        }
-      },
       "settings": {
         "title": "Importer settings",
         "description": "Choose an absolute, writable path inside a Home Assistant media directory. The default is /media/photo-frame. Changing the path leaves files at the old location; importing them again can create duplicates.",
@@ -54,14 +49,6 @@
       "path_change_confirm": {
         "title": "Confirm storage path change",
         "description": "The previous path was {previous_path}; the new path will be {new_path}. Existing files remain in the previous folder. Importing the same selections again may create duplicate files. Review and clean up the old folder manually if needed. Submit to confirm."
-      },
-      "import_media": {
-        "title": "Import from Google Photos",
-        "description": "Create a Picker session, select the photos or videos, and press Done. The import continues in the background."
-      },
-      "picker_ready": {
-        "title": "Picker session ready",
-        "description": "[Open the official Google Photos Picker]({picker_uri}), choose media, and press Done. The import continues in the background, so this dialog can be closed."
       }
     },
     "error": {
