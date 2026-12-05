@@ -67,7 +67,6 @@ async def add_asset(
     *,
     google_id: str,
     sha256: str,
-    collection: str = "normale",
     kind: MediaKind = MediaKind.PHOTO,
     renderable: bool = True,
 ) -> tuple[int, bool]:
@@ -108,7 +107,5 @@ async def add_asset(
         renderable=renderable,
         capture=capture,
     )
-    asset, inserted = await database.async_register_asset(
-        picked, staged, final_path, collection
-    )
+    asset, inserted = await database.async_register_asset(picked, staged, final_path)
     return asset.asset_id, inserted

@@ -1,130 +1,109 @@
 {
-  "title": "Importatore locale Google Foto",
+  "title": "Google Photos Local Importer",
   "application_credentials": {
-    "description": "Crea un'applicazione OAuth Web nella [Google Cloud Console]({console_url}), abilita la Google Photos Picker API e usa l'URL di callback OAuth di Home Assistant come URI di reindirizzamento autorizzato."
+    "description": "Crea un’app OAuth Web nella [Google Cloud Console]({console_url}), abilita Google Photos Picker API e usa l’URL di callback OAuth di Home Assistant come URI di reindirizzamento autorizzato."
   },
   "config": {
     "step": {
       "user": {
-        "title": "Scegli l'archivio multimediale locale",
-        "description": "Saranno lette soltanto le foto e i video che scegli esplicitamente nel Picker ufficiale di Google Foto. Verranno scaricati in questa directory media di Home Assistant e conservati come copie locali non cifrate finché non li elimini esplicitamente. L'integrazione non li carica né li condivide e richiede soltanto lo scope Picker di sola lettura. Consulta l'[informativa privacy e cancellazione]({privacy_url}). Invia per continuare con OAuth Google.",
-        "data": {"media_dir": "Directory media", "root_folder": "Cartella principale"}
+        "title": "Scegli dove salvare i contenuti",
+        "description": "Scegli la directory e la cartella per i contenuti locali. I contenuti selezionati vengono copiati in Home Assistant e non vengono caricati né condivisi. Prima di aprire Google OAuth dovrai confermare che la cifratura protegge sia questo percorso sia la configurazione di Home Assistant che contiene i token OAuth. Consulta l’informativa su [privacy e gestione dei dati]({privacy_url}).",
+        "data": {
+          "media_dir": "Directory media",
+          "root_folder": "Cartella importer"
+        }
       },
       "reauth_confirm": {
-        "title": "Riconnetti Google Photos Picker",
-        "description": "Continua con OAuth Google per rinnovare il permesso minimo Picker di sola lettura. I media locali esistenti restano in Home Assistant e non vengono caricati né condivisi."
+        "title": "Ricollega Google Photos Picker",
+        "description": "Continua su Google OAuth per rinnovare il permesso Picker. I contenuti già importati restano in Home Assistant e non vengono caricati né condivisi."
+      },
+      "security_confirm": {
+        "title": "Conferma la cifratura dello storage",
+        "description": "Questa integrazione copia in Home Assistant solo i contenuti che selezioni nel Picker ufficiale di Google Foto; non li carica né li condivide. Google richiede che contenuti selezionati e token OAuth siano cifrati a riposo e che le chiavi siano gestite in modo sicuro. La cifratura deve coprire sia questo percorso sia la configurazione di Home Assistant che contiene i token OAuth. L’integrazione non può rilevare né imporre la cifratura. L’uso delle informazioni ricevute dalle API Google Foto rispetterà la Google User Data Policy, inclusi i requisiti Limited Use. Leggi l’[informativa su privacy e gestione dei dati]({privacy_url}) e continua solo se il requisito è soddisfatto.",
+        "data": {
+          "confirm_encrypted_storage": "Confermo che lo storage di Home Assistant è cifrato a riposo, compresi il percorso dei contenuti e la configurazione con i token OAuth, e che le chiavi sono gestite in modo sicuro."
+        }
       }
     },
-    "error": {"invalid_folder": "Scegli un nome di cartella relativo e sicuro."},
+    "error": {
+      "invalid_folder": "Scegli un nome di cartella relativo sicuro.",
+      "encrypted_storage_required": "Conferma la cifratura dello storage per continuare con Google OAuth."
+    },
     "abort": {
-      "single_instance_allowed": "È possibile configurare una sola libreria fotografica locale.",
+      "single_instance_allowed": "È possibile configurare un solo importer.",
       "media_source_unavailable": "Home Assistant non ha una directory media configurata.",
-      "reauth_successful": "L'autenticazione Google è stata rinnovata."
+      "reauth_successful": "Autenticazione Google rinnovata."
     }
   },
   "options": {
     "step": {
-      "init": {"menu_options": {"settings": "Impostazioni cronologia e importazione", "import_media": "Importa da Google Foto", "github_updates": "Aggiornamenti GitHub privati"}},
-      "settings": {
-        "title": "Impostazioni cronologia e importazione",
-        "description": "Usa un percorso assoluto dentro una directory media di Home Assistant. Cambiando percorso, l’integrazione usa la libreria nella nuova cartella. I file e l’indice esistenti restano nella cartella precedente.",
-        "data": {
-          "storage_path": "Percorso di salvataggio delle foto",
-          "history_mode": "Modalità cronologia",
-          "custom_window_days": "Semi-finestra personalizzata (giorni)",
-          "minimum_photos": "Numero minimo di foto",
-          "max_window_days": "Semi-finestra massima (giorni)",
-          "auto_expand_window": "Espandi automaticamente le finestre con poche foto",
-          "year_filter": "Anni da includere",
-          "exact_years_ago": "Anni fa esatti (separati da virgola)",
-          "fallback_mode": "Fallback per pochi risultati",
-          "download_concurrency": "Download paralleli",
-          "album_slideshow_entry_ids": "Entity ID dei pulsanti di refresh Album Slideshow"
+      "init": {
+        "menu_options": {
+          "settings": "Impostazioni importer",
+          "import_media": "Importa da Google Foto"
         }
       },
-      "github_updates": {
-        "title": "Aggiornamenti GitHub privati",
-        "description": "Inserisci un token GitHub con accesso al solo repository e permesso Contents in lettura. Lascia il campo vuoto per disattivare gli aggiornamenti.",
-        "data": {"github_release_token": "GitHub release token"}
+      "settings": {
+        "title": "Impostazioni importer",
+        "description": "Scegli un percorso assoluto e scrivibile all’interno di una directory media di Home Assistant. Il valore predefinito è /media/photo-frame. Se cambi percorso, i file restano nella cartella precedente; reimportarli può creare duplicati.",
+        "data": {
+          "storage_path": "Percorso di archiviazione foto",
+          "media_types": "Contenuti da importare"
+        }
+      },
+      "path_change_confirm": {
+        "title": "Conferma cambio percorso",
+        "description": "Il percorso precedente era {previous_path}; il nuovo sarà {new_path}. I file esistenti restano nella cartella precedente. Reimportare le stesse selezioni può creare duplicati. Se necessario, controlla e ripulisci manualmente la vecchia cartella. Invia per confermare."
       },
       "import_media": {
         "title": "Importa da Google Foto",
-        "description": "Verrà creata una sessione Picker ufficiale. Soltanto i media che selezioni esplicitamente saranno scaricati e conservati come copie locali non cifrate finché non li elimini.",
-        "data": {"import_destination": "Raccolta di destinazione"}
+        "description": "Crea una sessione Picker, seleziona foto o video e premi Fine. L’importazione continua in background."
       },
-      "picker_ready": {"title": "Sessione Picker pronta", "description": "[Apri il Picker ufficiale Google Foto]({picker_uri}), scegli i contenuti e premi Fine. Per importare un album, cercane il titolo e seleziona i singoli risultati; Google non espone gli album interi alle app Picker. L'importazione continua in background, quindi puoi chiudere questa finestra."}
+      "picker_ready": {
+        "title": "Sessione Picker pronta",
+        "description": "[Apri Google Photos Picker]({picker_uri}), seleziona i contenuti e premi Fine. L’importazione continua in background, quindi puoi chiudere questa finestra."
+      }
     },
     "error": {
       "invalid_storage_path": "Inserisci il percorso assoluto di una cartella scrivibile dentro una directory media di Home Assistant.",
-      "invalid_history_options": "Controlla gli anni e verifica che la finestra massima non sia inferiore a quella personalizzata.",
-      "import_already_running": "È già attiva un'importazione."
+      "import_already_running": "È già in corso un’importazione."
     }
   },
   "selector": {
-    "history_mode": {
+    "media_types": {
       "options": {
-        "same_day": "Stesso giorno",
-        "3_days": "Più o meno 3 giorni",
-        "7_days": "Più o meno 7 giorni",
-        "14_days": "Più o meno 14 giorni",
-        "custom_days": "Finestra personalizzata",
-        "same_calendar_week": "Stessa settimana ISO"
-      }
-    },
-    "year_filter": {
-      "options": {
-        "all_previous_years": "Tutti gli anni precedenti",
-        "last_3_years": "Ultimi 3 anni",
-        "last_5_years": "Ultimi 5 anni",
-        "last_10_years": "Ultimi 10 anni",
-        "exact_years_ago": "Anni fa esatti"
-      }
-    },
-    "fallback_mode": {
-      "options": {
-        "normal_collection": "Completa dalla raccolta normale",
-        "no_fallback": "Nessun fallback"
+        "photos": "Solo foto",
+        "photos_and_videos": "Foto e video"
       }
     }
   },
   "entity": {
     "button": {
-      "import_media": {"name": "Importa da Google Foto"},
-      "refresh_on_this_week": {"name": "Aggiorna ora In questa settimana"},
-      "rebuild_views": {"name": "Rigenera viste locali"},
-      "cancel_import": {"name": "Annulla importazione"}
+      "import_media": {
+        "name": "Importa da Google Foto"
+      },
+      "cancel_import": {
+        "name": "Annulla importazione"
+      }
     },
-    "select": {
-      "import_destination": {"name": "Destinazione importazione"},
-      "screensaver_collection": {"name": "Raccolta WallPanel"},
-      "history_mode": {"name": "Modalità cronologia"},
-      "year_filter": {"name": "Filtro anni cronologia"},
-      "fallback_mode": {"name": "Fallback cronologia"}
-    },
-    "number": {
-      "history_window_days": {"name": "Giorni finestra cronologia"},
-      "history_minimum_photos": {"name": "Foto minime cronologia"},
-      "history_max_window_days": {"name": "Finestra massima cronologia"}
-    },
-    "switch": {
-      "history_auto_expand": {"name": "Espansione automatica cronologia"}
-    },
-    "text": {"history_exact_years_ago": {"name": "Anni fa esatti"}},
     "sensor": {
-      "import_status": {"name": "Stato importazione"},
-      "last_import": {"name": "Ultima importazione"},
-      "last_import_count": {"name": "Elementi ultima importazione"},
-      "local_photo_count": {"name": "Foto locali"},
-      "local_video_count": {"name": "Video locali"},
-      "local_storage_size": {"name": "Spazio archivio locale"},
-      "on_this_week_count": {"name": "Foto In questa settimana"},
-      "on_this_week_years": {"name": "Anni In questa settimana"},
-      "on_this_week_window": {"name": "Finestra In questa settimana"}
-    }
-  },
-  "exceptions": {
-    "unknown_collection": {
-      "message": "La raccolta {collection} non esiste."
+      "import_status": {
+        "name": "Stato importazione"
+      },
+      "local_photo_count": {
+        "name": "Numero foto locali"
+      },
+      "local_video_count": {
+        "name": "Numero video locali"
+      },
+      "local_storage_size": {
+        "name": "Spazio locale utilizzato"
+      }
+    },
+    "update": {
+      "google_photos_local_importer": {
+        "name": "Google Photos Local Importer"
+      }
     }
   }
 }

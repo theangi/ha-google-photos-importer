@@ -77,6 +77,22 @@ class ReadyApi:
         self.deleted.append(session_id)
 
 
+class MixedMediaApi(ReadyApi):
+    """Picker stand-in returning a photo and a video."""
+
+    async def async_list_media_items(self, _session_id: str) -> list[PickedMediaItem]:
+        return [
+            self.item,
+            replace(
+                self.item,
+                google_id="video-id",
+                kind=MediaKind.VIDEO,
+                mime_type="video/mp4",
+                filename="clip.mp4",
+            ),
+        ]
+
+
 class WaitingApi(ReadyApi):
     """Picker stand-in that waits until Home Assistant shuts down."""
 
@@ -127,7 +143,7 @@ class AuthenticationFailureApi(ReadyApi):
 
 @pytest.mark.asyncio
 async def test_picker_to_local_pipeline_and_repeat_dedup(hass, tmp_path: Path) -> None:
-    """A selected photo reaches SQLite/assets once and later only gains membership."""
+    """The local index deduplicates items selected in later import sessions."""
     hass.config.time_zone = "Europe/Rome"
     storage = MediaStorage(hass, tmp_path / "photo-frame")
     await storage.async_prepare()
@@ -135,10 +151,8 @@ async def test_picker_to_local_pipeline_and_repeat_dedup(hass, tmp_path: Path) -
     await database.async_open()
     api = ReadyApi()
 
-    async def after_import(destination: str) -> None:
-        slug = await database.async_collection_slug(destination)
-        assets = await database.async_assets_for_collection(destination)
-        await storage.async_rebuild_collection(slug, assets)
+    async def after_import() -> None:
+        await storage.async_rebuild_output(await database.async_all_assets())
 
     manager = ImportManager(
         hass,
@@ -150,21 +164,75 @@ async def test_picker_to_local_pipeline_and_repeat_dedup(hass, tmp_path: Path) -
         on_auth_failure=lambda: None,
     )
     try:
-        await manager.async_start("normale")
+        await manager.async_start()
         assert manager._task is not None
         await manager._task
         assert manager.status.state is ImportState.COMPLETED
         assert manager.status.last_summary.imported == 1
         assert (await database.async_library_stats())["assets"] == 1
-        assert len(list((storage.views_dir / "normale").iterdir())) == 1
+        assert len(list((storage.views_dir / "photos").iterdir())) == 1
+        assert database._connection is not None
+        assert (
+            database._connection.execute("SELECT COUNT(*) FROM imports").fetchone()[0]
+            == 0
+        )
 
-        await manager.async_start("natale")
+        await manager.async_start()
         assert manager._task is not None
         await manager._task
         assert manager.status.last_summary.deduplicated == 1
         assert (await database.async_library_stats())["assets"] == 1
-        assert len(list((storage.views_dir / "natale").iterdir())) == 1
+        assert len(list((storage.views_dir / "photos").iterdir())) == 1
         assert api.deleted == ["session_1", "session_2"]
+    finally:
+        await manager.async_shutdown()
+        await database.async_close()
+
+
+@pytest.mark.asyncio
+async def test_photos_only_skips_selected_videos_without_downloading(
+    hass, tmp_path: Path
+) -> None:
+    hass.config.time_zone = "Europe/Rome"
+    storage = MediaStorage(hass, tmp_path / "photo-frame")
+    await storage.async_prepare()
+    database = LibraryDatabase(hass, storage.database_path)
+    await database.async_open()
+    api = MixedMediaApi()
+    downloaded: list[str] = []
+
+    async def download(item: PickedMediaItem, target: Path) -> str:
+        downloaded.append(item.google_id)
+        await asyncio.to_thread(
+            Image.new("RGB", (24, 16), "green").save, target, "JPEG"
+        )
+        return "image/jpeg"
+
+    api.async_download = download  # type: ignore[method-assign]
+
+    async def after_import() -> None:
+        await storage.async_rebuild_output(await database.async_all_assets())
+
+    manager = ImportManager(
+        hass,
+        api,  # type: ignore[arg-type]
+        database,
+        storage,
+        concurrency=1,
+        include_videos=False,
+        after_import=after_import,
+        on_auth_failure=lambda: None,
+    )
+    try:
+        await manager.async_start()
+        assert manager._task is not None
+        await manager._task
+        assert manager.status.last_summary.selected == 2
+        assert manager.status.last_summary.imported == 1
+        assert manager.status.last_summary.skipped == 1
+        assert downloaded == ["persistent-google-id"]
+        assert list((storage.root / "photos").iterdir())
+        assert not list((storage.root / "videos").iterdir())
     finally:
         await manager.async_shutdown()
         await database.async_close()
@@ -187,11 +255,11 @@ async def test_ha_shutdown_preserves_resumable_picker_session(
         database,
         storage,
         concurrency=1,
-        after_import=lambda _destination: _noop(),
+        after_import=_noop,
         on_auth_failure=lambda: None,
     )
     try:
-        await manager.async_start("normale")
+        await manager.async_start()
         await asyncio.sleep(0)
         await manager.async_shutdown()
         resumable = await database.async_resumable_import()
@@ -219,11 +287,11 @@ async def test_auth_failure_cancels_sibling_downloads(hass, tmp_path: Path) -> N
         database,
         storage,
         concurrency=2,
-        after_import=lambda _destination: _noop(),
+        after_import=_noop,
         on_auth_failure=lambda: reauth_requests.append(None),
     )
     try:
-        await manager.async_start("normale")
+        await manager.async_start()
         assert manager._task is not None
         await manager._task
         assert manager.status.state is ImportState.LOGIN_REQUIRED
@@ -253,12 +321,12 @@ async def test_unpersisted_picker_session_is_deleted(hass, tmp_path: Path) -> No
         database,
         storage,
         concurrency=1,
-        after_import=lambda _destination: _noop(),
+        after_import=_noop,
         on_auth_failure=lambda: None,
     )
     try:
         with pytest.raises(RuntimeError, match="database unavailable"):
-            await manager.async_start("normale")
+            await manager.async_start()
         assert api.deleted == ["session_1"]
         assert manager.status.state is ImportState.ERROR
         assert not manager.active

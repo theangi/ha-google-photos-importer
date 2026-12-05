@@ -124,28 +124,11 @@ class RuntimeStatus:
     state: ImportState = ImportState.IDLE
     picker_uri: str | None = None
     expires_at: datetime | None = None
-    destination: str | None = None
     progress: float = 0.0
     current: int = 0
     total: int = 0
     last_error: str | None = None
-    last_import_at: datetime | None = None
     last_summary: ImportSummary = field(default_factory=ImportSummary)
-
-
-@dataclass(frozen=True, slots=True)
-class HistorySelection:
-    """Materialized On This Week selection."""
-
-    asset_ids: tuple[int, ...]
-    historical_count: int
-    fallback_count: int
-    years: tuple[int, ...]
-    base_window_days: int
-    effective_window_days: int
-    window_start: date
-    window_end: date
-    mode: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,17 +154,3 @@ class AssetRecord:
     width: int | None
     height: int | None
     byte_size: int
-
-
-@dataclass(frozen=True, slots=True)
-class HistoryOptions:
-    """Validated options used to build On This Week."""
-
-    mode: str
-    custom_window_days: int
-    minimum_photos: int
-    max_window_days: int
-    auto_expand: bool
-    year_filter: str
-    exact_years_ago: tuple[int, ...]
-    fallback_mode: str

@@ -1,19 +1,16 @@
-"""Google Photos Local Importer integration."""
+"""Google Photos Picker integration for local Home Assistant imports."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import voluptuous as vol
 from aiohttp import ClientSession
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfInformation
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import (
     OAuth2Session,
@@ -23,14 +20,11 @@ from homeassistant.helpers.config_entry_oauth2_flow import (
 from .api import GooglePhotosPickerClient
 from .const import (
     CONF_DOWNLOAD_CONCURRENCY,
-    CONF_IMPORT_DESTINATION,
     CONF_MEDIA_DIR,
     CONF_ROOT_FOLDER,
     CONF_STORAGE_PATH,
-    CONFIG_ENTRY_VERSION,
     DEFAULT_OPTIONS,
     DOMAIN,
-    LEGACY_CONF_INCLUDE_CURRENT_YEAR,
     PLATFORMS,
 )
 from .models import ImportAlreadyRunningError, StorageError
@@ -40,77 +34,30 @@ from .storage import MediaStorage, resolve_library_path
 type ImporterConfigEntry = ConfigEntry[ImporterRuntime]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-
 SERVICE_START_IMPORT = "start_import"
 SERVICE_CANCEL_IMPORT = "cancel_import"
-SERVICE_CREATE_COLLECTION = "create_collection"
-SERVICE_DELETE_COLLECTION = "delete_collection"
-SERVICE_CLEAR_COLLECTION = "clear_collection"
-SERVICE_REBUILD_VIEWS = "rebuild_views"
-SERVICE_REFRESH_HISTORY = "refresh_on_this_week"
 SERVICE_DELETE_ALL = "delete_all_local_data"
 
 
 async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
-    """Register integration actions once."""
+    """Register the import controls."""
     hass.data.setdefault(DOMAIN, {})
     if hass.services.has_service(DOMAIN, SERVICE_START_IMPORT):
         return True
 
-    async def handle_start_import(call: ServiceCall) -> dict[str, Any]:
+    async def handle_start_import(_call: ServiceCall) -> dict[str, Any]:
         runtime = _runtime_for_call(hass)
-        destination = str(
-            call.data.get(
-                CONF_IMPORT_DESTINATION,
-                runtime.entry.options.get(
-                    CONF_IMPORT_DESTINATION,
-                    DEFAULT_OPTIONS[CONF_IMPORT_DESTINATION],
-                ),
-            )
-        )
-        if destination not in runtime.collections:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="unknown_collection",
-                translation_placeholders={"collection": destination},
-            )
         try:
-            session = await runtime.importer.async_start(destination)
+            session = await runtime.importer.async_start()
         except ImportAlreadyRunningError as err:
             raise ServiceValidationError(str(err)) from err
         return {
             "picker_uri": session.picker_uri,
-            "session_id": session.session_id,
             "expires_at": session.expire_time.isoformat(),
-            "destination": destination,
         }
 
     async def handle_cancel_import(_call: ServiceCall) -> None:
         await _runtime_for_call(hass).importer.async_cancel()
-
-    async def handle_create_collection(call: ServiceCall) -> None:
-        try:
-            await _runtime_for_call(hass).async_create_collection(call.data["name"])
-        except (ValueError, StorageError) as err:
-            raise ServiceValidationError(str(err)) from err
-
-    async def handle_delete_collection(call: ServiceCall) -> None:
-        try:
-            await _runtime_for_call(hass).async_delete_collection(call.data["name"])
-        except (KeyError, ValueError) as err:
-            raise ServiceValidationError(str(err)) from err
-
-    async def handle_clear_collection(call: ServiceCall) -> None:
-        try:
-            await _runtime_for_call(hass).async_clear_collection(call.data["name"])
-        except KeyError as err:
-            raise ServiceValidationError(str(err)) from err
-
-    async def handle_rebuild_views(_call: ServiceCall) -> None:
-        await _runtime_for_call(hass).async_rebuild_all_views()
-
-    async def handle_refresh_history(_call: ServiceCall) -> None:
-        await _runtime_for_call(hass).async_refresh_history()
 
     async def handle_delete_all(_call: ServiceCall) -> None:
         await _runtime_for_call(hass).async_delete_all_local_data()
@@ -119,39 +66,11 @@ async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
         DOMAIN,
         SERVICE_START_IMPORT,
         handle_start_import,
-        schema=vol.Schema({vol.Optional(CONF_IMPORT_DESTINATION): cv.string}),
+        schema=vol.Schema({}),
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(
         DOMAIN, SERVICE_CANCEL_IMPORT, handle_cancel_import, schema=vol.Schema({})
-    )
-    name_schema = vol.Schema({vol.Required("name"): cv.string})
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_CREATE_COLLECTION,
-        handle_create_collection,
-        schema=name_schema,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_DELETE_COLLECTION,
-        handle_delete_collection,
-        schema=name_schema,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_CLEAR_COLLECTION,
-        handle_clear_collection,
-        schema=name_schema,
-    )
-    hass.services.async_register(
-        DOMAIN, SERVICE_REBUILD_VIEWS, handle_rebuild_views, schema=vol.Schema({})
-    )
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_REFRESH_HISTORY,
-        handle_refresh_history,
-        schema=vol.Schema({}),
     )
     hass.services.async_register(
         DOMAIN,
@@ -163,7 +82,13 @@ async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ImporterConfigEntry) -> bool:
-    """Set up one OAuth-backed local library."""
+    """Set up one OAuth-backed local importer."""
+    allowed_options = {*DEFAULT_OPTIONS, CONF_STORAGE_PATH}
+    clean_options = {
+        key: value for key, value in entry.options.items() if key in allowed_options
+    }
+    if clean_options != entry.options:
+        hass.config_entries.async_update_entry(entry, options=clean_options)
     try:
         implementation = await async_get_config_entry_implementation(hass, entry)
     except ValueError as err:
@@ -189,73 +114,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ImporterConfigEntry) -> 
     hass.data[DOMAIN][entry.entry_id] = runtime
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    _repair_entity_registry(hass, entry)
     runtime._notify()
     return True
 
 
-async def async_migrate_entry(hass: HomeAssistant, entry: ImporterConfigEntry) -> bool:
-    """Remove the retired current-year option and entity during upgrades."""
-    if entry.version > CONFIG_ENTRY_VERSION:
-        return False
-
-    options = dict(entry.options)
-    options.pop(LEGACY_CONF_INCLUDE_CURRENT_YEAR, None)
-
-    _repair_entity_registry(hass, entry)
-
-    if entry.version != CONFIG_ENTRY_VERSION or options != entry.options:
-        hass.config_entries.async_update_entry(
-            entry,
-            options=options,
-            version=CONFIG_ENTRY_VERSION,
-        )
-    return True
-
-
-def _repair_entity_registry(hass: HomeAssistant, entry: ImporterConfigEntry) -> None:
-    """Apply one-time UI repairs safely on every entry setup."""
-    registry = er.async_get(hass)
-
-    legacy_unique_id = f"{entry.entry_id}_history_include_current_year"
-    if entity_id := registry.async_get_entity_id("switch", DOMAIN, legacy_unique_id):
-        registry.async_remove(entity_id)
-
-    destination_unique_id = f"{entry.entry_id}_import_destination"
-    destination_entity_id = registry.async_get_entity_id(
-        "select", DOMAIN, destination_unique_id
-    )
-    destination = (
-        registry.async_get(destination_entity_id) if destination_entity_id else None
-    )
-    if destination is not None and destination.entity_category is not None:
-        registry.async_update_entity(destination.entity_id, entity_category=None)
-
-    storage_unique_id = f"{entry.entry_id}_local_storage_size"
-    storage_entity_id = registry.async_get_entity_id(
-        "sensor", DOMAIN, storage_unique_id
-    )
-    storage = registry.async_get(storage_entity_id) if storage_entity_id else None
-    if storage is not None and storage.unit_of_measurement == UnitOfInformation.BYTES:
-        storage = registry.async_update_entity(
-            storage.entity_id, unit_of_measurement=None
-        )
-    private_sensor_options = (
-        cast(Mapping[str, Any], storage.options).get("sensor.private")
-        if storage is not None
-        else None
-    )
-    if (
-        storage is not None
-        and isinstance(private_sensor_options, Mapping)
-        and private_sensor_options.get("suggested_unit_of_measurement")
-        == UnitOfInformation.BYTES
-    ):
-        registry.async_update_entity_options(storage.entity_id, "sensor.private", None)
-
-
 async def async_unload_entry(hass: HomeAssistant, entry: ImporterConfigEntry) -> bool:
-    """Unload entities, tasks, and database handles but keep local media."""
+    """Unload entities and tasks while preserving the local media library."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if not unloaded:
         return False
@@ -284,9 +148,8 @@ def _resolve_root(hass: HomeAssistant, entry: ImporterConfigEntry) -> Path:
     media_root = hass.config.media_dirs.get(media_key)
     if media_root is None:
         raise ConfigEntryNotReady(f"Media directory '{media_key}' is unavailable")
-    root_folder = str(entry.data[CONF_ROOT_FOLDER])
     base = Path(media_root).resolve(strict=False)
-    root = (base / root_folder).resolve(strict=False)
+    root = (base / str(entry.data[CONF_ROOT_FOLDER])).resolve(strict=False)
     if not root.is_relative_to(base):
         raise ConfigEntryNotReady(
             "Configured media path escapes the HA media directory"

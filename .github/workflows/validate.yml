@@ -3,6 +3,7 @@ name: Validate
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -37,13 +38,13 @@ jobs:
           category: integration
 
   release:
-    needs: [quality, hassfest]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.private
+    needs: [quality, hassfest, hacs]
+    if: github.ref == 'refs/heads/main' && !github.event.repository.private && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
-      group: private-importer-release
+      group: public-importer-release
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7.0.1

@@ -39,6 +39,7 @@ _TERMINAL_STATES = {
     ImportState.CANCELLED,
     ImportState.EXPIRED,
     ImportState.ERROR,
+    ImportState.LOGIN_REQUIRED,
 }
 ItemOutcome = Literal["imported", "deduplicated", "failed"]
 
@@ -54,7 +55,8 @@ class ImportManager:
         storage: MediaStorage,
         *,
         concurrency: int,
-        after_import: Callable[[str], Awaitable[None]],
+        include_videos: bool = False,
+        after_import: Callable[[], Awaitable[None]],
         on_auth_failure: Callable[[], None],
     ) -> None:
         """Initialize the import manager."""
@@ -63,6 +65,7 @@ class ImportManager:
         self._database = database
         self._storage = storage
         self._concurrency = concurrency
+        self._include_videos = include_videos
         self._after_import = after_import
         self._on_auth_failure = on_auth_failure
         self._timezone = ZoneInfo(hass.config.time_zone)
@@ -83,6 +86,11 @@ class ImportManager:
         self._concurrency = max(1, min(8, concurrency))
 
     @callback
+    def set_include_videos(self, include_videos: bool) -> None:
+        """Apply the configured photo/video selection to the next import."""
+        self._include_videos = include_videos
+
+    @callback
     def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
         """Register an entity update listener."""
         self._listeners.add(listener)
@@ -95,9 +103,6 @@ class ImportManager:
 
     async def async_restore(self) -> None:
         """Restore sensors and resume a still-valid Picker session."""
-        latest = await self._database.async_latest_import()
-        if latest is not None:
-            self._restore_status(latest)
         unfinished = await self._database.async_resumable_import()
         if unfinished is None:
             self._notify()
@@ -113,6 +118,7 @@ class ImportManager:
             self.status.state = ImportState.EXPIRED
             self.status.picker_uri = None
             self.status.last_error = "Picker session expired while offline"
+            await self._database.async_delete_import(str(unfinished["session_id"]))
             self._notify()
             return
         self.status.state = ImportState.WAITING_FOR_SELECTION
@@ -120,20 +126,18 @@ class ImportManager:
         self._task = self._hass.async_create_task(
             self._async_run_session(
                 str(unfinished["session_id"]),
-                str(unfinished["destination"]),
             ),
             f"{__package__}.resume_import",
         )
         self._show_picker_notification()
 
-    async def async_start(self, destination: str) -> PickingSession:
+    async def async_start(self) -> PickingSession:
         """Create a Picker session and begin server-guided polling."""
         async with self._lock:
             if self.active:
                 raise ImportAlreadyRunningError("A Google Photos import is active")
             self.status = RuntimeStatus(
                 state=ImportState.CREATING_SESSION,
-                destination=destination,
             )
             self._notify()
             try:
@@ -156,7 +160,6 @@ class ImportManager:
                 await self._database.async_save_import(
                     session.session_id,
                     ImportState.WAITING_FOR_SELECTION,
-                    destination,
                     session.picker_uri,
                     session.expire_time,
                 )
@@ -172,7 +175,7 @@ class ImportManager:
                 raise
             self._shutdown_requested = False
             self._task = self._hass.async_create_task(
-                self._async_run_session(session.session_id, destination, session),
+                self._async_run_session(session.session_id, session),
                 f"{__package__}.picker_import",
             )
             self._show_picker_notification()
@@ -202,7 +205,6 @@ class ImportManager:
     async def _async_run_session(
         self,
         session_id: str,
-        destination: str,
         session: PickingSession | None = None,
     ) -> None:
         try:
@@ -237,31 +239,39 @@ class ImportManager:
             await self._database.async_update_import(
                 session_id, state=ImportState.LISTING
             )
-            items = await self._api.async_list_media_items(session_id)
+            selected_items = await self._api.async_list_media_items(session_id)
+            skipped_by_type = sum(
+                item.kind is MediaKind.VIDEO and not self._include_videos
+                for item in selected_items
+            )
+            items = [
+                item
+                for item in selected_items
+                if self._include_videos or item.kind is MediaKind.PHOTO
+            ]
             self.status.state = ImportState.DOWNLOADING
-            self.status.total = len(items)
-            self.status.current = 0
+            self.status.total = len(selected_items)
+            self.status.current = skipped_by_type
             self.status.progress = 0.0
             self.status.picker_uri = None
             self._notify()
             await self._database.async_update_import(
                 session_id,
                 state=ImportState.DOWNLOADING,
-                selected=len(items),
+                selected=len(selected_items),
                 clear_picker_uri=True,
             )
             persistent_notification.async_dismiss(
                 self._hass, PERSISTENT_NOTIFICATION_ID
             )
 
-            summary = await self._async_import_items(session_id, destination, items)
+            summary = await self._async_import_items(session_id, items, skipped_by_type)
             self.status.last_summary = summary
             state = ImportState.PARTIAL if summary.failed else ImportState.COMPLETED
             self.status.state = state
             self.status.last_error = (
                 f"{summary.failed} selected item(s) failed" if summary.failed else None
             )
-            self.status.last_import_at = datetime.now(UTC)
             self.status.progress = 100.0
             await self._database.async_update_import(
                 session_id,
@@ -274,7 +284,7 @@ class ImportManager:
                 error=self.status.last_error,
                 clear_picker_uri=True,
             )
-            await self._after_import(destination)
+            await self._after_import()
             try:
                 await self._api.async_delete_session(session_id)
             except ApiError:
@@ -331,21 +341,29 @@ class ImportManager:
             persistent_notification.async_dismiss(
                 self._hass, PERSISTENT_NOTIFICATION_ID
             )
+            if not self._shutdown_requested and self.status.state in _TERMINAL_STATES:
+                try:
+                    await self._database.async_delete_import(session_id)
+                except Exception:
+                    _LOGGER.debug("Could not remove finished Picker session history")
             self._notify()
 
     async def _async_import_items(
         self,
         session_id: str,
-        destination: str,
         items: list[PickedMediaItem],
+        skipped_by_type: int = 0,
     ) -> ImportSummary:
-        summary = ImportSummary(selected=len(items))
+        summary = ImportSummary(
+            selected=len(items) + skipped_by_type,
+            skipped=skipped_by_type,
+        )
         semaphore = asyncio.Semaphore(self._concurrency)
         summary_lock = asyncio.Lock()
 
         async def process(item: PickedMediaItem) -> None:
             async with semaphore:
-                outcome = await self._async_import_one(session_id, destination, item)
+                outcome = await self._async_import_one(session_id, item)
             async with summary_lock:
                 if outcome == "imported":
                     summary.imported += 1
@@ -379,7 +397,6 @@ class ImportManager:
     async def _async_import_one(
         self,
         session_id: str,
-        destination: str,
         item: PickedMediaItem,
     ) -> ItemOutcome:
         stage: Path | None = None
@@ -388,9 +405,7 @@ class ImportManager:
         try:
             existing = await self._database.async_asset_for_google_id(item.google_id)
             if existing is not None:
-                await self._database.async_add_existing_to_collection(
-                    item.google_id, destination
-                )
+                await self._database.async_mark_google_item_seen(item.google_id)
                 await self._database.async_update_import_item(
                     session_id, item.google_id, "deduplicated"
                 )
@@ -438,7 +453,7 @@ class ImportManager:
             )
             stage = None
             asset, inserted = await self._database.async_register_asset(
-                item, staged, final_path, destination
+                item, staged, final_path
             )
             if finalized_new and asset.local_path != final_path:
                 await self._storage.async_discard(final_path)
@@ -478,45 +493,19 @@ class ImportManager:
             if existing is None:
                 await self._storage.async_discard(final_path)
 
-    def _restore_status(self, row: dict[str, object]) -> None:
-        state = ImportState(str(row["state"]))
-        self.status = RuntimeStatus(
-            state=state,
-            picker_uri=str(row["picker_uri"]) if row.get("picker_uri") else None,
-            expires_at=datetime.fromisoformat(str(row["expire_time"])),
-            destination=str(row["destination"]),
-            current=(
-                _row_int(row, "imported_count")
-                + _row_int(row, "deduplicated_count")
-                + _row_int(row, "failed_count")
-            ),
-            total=_row_int(row, "selected_count"),
-            last_error=str(row["last_error"]) if row.get("last_error") else None,
-            last_import_at=(
-                datetime.fromisoformat(str(row["updated_at"]))
-                if state in _TERMINAL_STATES
-                else None
-            ),
-            last_summary=ImportSummary(
-                selected=_row_int(row, "selected_count"),
-                imported=_row_int(row, "imported_count"),
-                deduplicated=_row_int(row, "deduplicated_count"),
-                skipped=_row_int(row, "skipped_count"),
-                failed=_row_int(row, "failed_count"),
-            ),
-        )
-        if self.status.total:
-            self.status.progress = 100.0 * self.status.current / self.status.total
-
     @callback
     def _show_picker_notification(self) -> None:
         if not self.status.picker_uri:
             return
         persistent_notification.async_create(
             self._hass,
-            "Open the official Picker, select photos and videos, then confirm "
-            "the selection. To import an album, search for its title and select "
-            "the individual results. "
+            "Open the official Picker, select "
+            + (
+                "photos and videos"
+                if self._include_videos
+                else "photos only (selected videos will be skipped)"
+            )
+            + ", then confirm the selection. "
             f"[Open Google Photos]({self.status.picker_uri})",
             title="Google Photos selection required",
             notification_id=PERSISTENT_NOTIFICATION_ID,
@@ -526,13 +515,6 @@ class ImportManager:
     def _notify(self) -> None:
         for listener in self._listeners:
             listener()
-
-
-def _row_int(row: dict[str, object], key: str) -> int:
-    value = row.get(key)
-    if isinstance(value, (int, float, str)):
-        return int(value)
-    return 0
 
 
 def _safe_item_error(err: Exception) -> str:

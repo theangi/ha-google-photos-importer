@@ -24,7 +24,7 @@ from custom_components.google_photos_local_importer.models import (
 from custom_components.google_photos_local_importer.storage import (
     MediaStorage,
     sanitize_filename,
-    sanitize_slug,
+    sanitize_folder_name,
 )
 
 
@@ -75,14 +75,14 @@ async def test_finalize_and_hardlink_or_symlink_view(fake_hass, tmp_path: Path) 
     await database.async_open()
     try:
         asset, inserted = await database.async_register_asset(
-            photo_item(), staged, final_path, "normale"
+            photo_item(), staged, final_path
         )
         assert inserted
-        await storage.async_rebuild_collection("normale", [asset])
+        await storage.async_rebuild_output([asset])
     finally:
         await database.async_close()
 
-    view_files = list((storage.views_dir / "normale").iterdir())
+    view_files = list((storage.views_dir / "photos").iterdir())
     assert len(view_files) == 1
     assert view_files[0].read_bytes() == final_path.read_bytes()
     if storage.link_mode == "hardlink":
@@ -174,8 +174,8 @@ async def test_prepare_removes_interrupted_view_workdirs(
     root = tmp_path / "photo-frame"
     storage = MediaStorage(fake_hass, root)
     await storage.async_prepare()
-    temporary = storage.views_dir / ".tmp-view-normale-abcd1234"
-    backup = storage.views_dir / ".old-view-normale-deadbeef"
+    temporary = storage.views_dir / "photos" / ".tmp-view-photos-abcd1234"
+    backup = storage.views_dir / "photos" / ".old-view-photos-deadbeef"
     temporary.mkdir()
     backup.mkdir()
     (temporary / "leftover").write_bytes(b"bytes")
@@ -189,6 +189,6 @@ async def test_prepare_removes_interrupted_view_workdirs(
 def test_filename_slug_and_traversal_protection(tmp_path: Path) -> None:
     """User and Google names cannot escape managed paths."""
     assert sanitize_filename("../../Summer 2025?.JPG") == "Summer_2025_.JPG"
-    assert sanitize_slug("Le mie Vacanze!") == "le-mie-vacanze"
+    assert sanitize_folder_name("Le mie Vacanze!") == "le-mie-vacanze"
     with pytest.raises(StorageError):
-        sanitize_slug("../")
+        sanitize_folder_name("../")

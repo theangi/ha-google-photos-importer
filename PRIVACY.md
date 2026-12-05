@@ -1,63 +1,80 @@
 # Privacy notice
 
-Last updated: August 25, 2026.
+Last updated: December 5, 2026.
 
-Google Photos Local Importer is a custom integration that runs entirely on the
-user's Home Assistant instance. The instance operator controls the data and
-storage; this project does not operate a remote service.
+Google Photos Local Importer runs on the user's Home Assistant instance. The
+instance operator controls the integration, destination, credentials, and
+retention. The project does not operate a remote service.
 
 ## Data accessed and stored
 
-- OAuth credentials and tokens managed by Home Assistant's Application
-  Credentials subsystem.
-- Only photos and videos explicitly selected by the user in a Google Photos
-  Picker session.
-- Metadata for selected media, including the Google identifier, filename, MIME
-  type, capture date, dimensions, and SHA-256 digest.
-- Local media copies and a SQLite index in the configured media directory.
+- OAuth credentials and access/refresh tokens used by Home Assistant's
+  Application Credentials and OAuth systems.
+- Photos and videos explicitly selected in a Google Photos Picker session.
+- Picker metadata needed to validate, deduplicate, name, and locally index the
+  selected files.
+- Content-addressed media copies, a SQLite index, and temporary downloads in
+  the configured Home Assistant media directory.
 
-The integration never queries the general Google Photos library. It does not
-collect data for telemetry, analytics, advertising, or model training.
+Photos are enabled by default; videos can be enabled in the integration
+options. With the default path, visible outputs are in
+`/media/photo-frame/photos/` and `/media/photo-frame/videos/`. Internal files
+are kept in `/media/photo-frame/.google_photos_local_importer/`.
+
+The integration uses the Picker read-only scope and does not query the general
+Google Photos library. It does not collect telemetry or use the selected media
+for advertising, analytics, or model training. Public GitHub release checks
+request release metadata and archives; the integration sends no Google data to
+GitHub.
 
 ## Use and sharing
 
-Data is used exclusively to create the local library, collections, and photo
-views requested by the user. The integration does not upload local copies or
-transfer them to third parties. Google receives only the OAuth, Picker, and
-download requests required during an explicit import.
+Selected files and metadata are used only to create the requested local copy
+and prevent repeated downloads. The integration does not upload those copies
+or share them with third parties. Google receives OAuth, Picker, polling, and
+media download requests required for the user-selected import. The integration
+does not make the OAuth request until the user continues through the
+Home Assistant setup flow.
 
-External integrations configured separately in Home Assistant, including Album
-Slideshow, have their own policies and settings. To preserve a workflow without
-additional cloud services, disable EXIF reverse geocoding in Album Slideshow.
-
-Use of information received from Google Photos APIs adheres to the
-[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy),
+Use of information received from Google Photos APIs is subject to Google's
+[Photos API User Data and Developer Policy](https://developers.google.com/photos/support/api-policy),
 including the Limited Use requirements.
 
-## Retention, revocation, and deletion
+## Retention and deletion
 
-Data remains in local storage until the instance operator deletes it. Removing
-the config entry does not automatically delete the library, which prevents
-accidental data loss.
+The local media and index remain until the Home Assistant operator deletes
+them. Removing the integration does not automatically erase the configured
+folder. To delete the library, stop Home Assistant and remove the configured
+directory. The configured folder defaults to `/media/photo-frame/` on Home
+Assistant OS with its standard `local` media directory. Google access can also
+be revoked from the Google Account's third-party connections page.
 
-To delete indexed data and managed copies, run the
-`google_photos_local_importer.delete_all_local_data` action with
-`confirm: DELETE`. Alternatively, after stopping Home Assistant, the operator
-can delete the configured root directory, which defaults to
-`/media/photo-frame/`. Google access can also be revoked from the connections
-page of the user's Google Account.
+Changing the configured path leaves existing files at the old location. The
+integration warns that re-importing those items may create duplicate files;
+the operator should review and clean up the old folder manually if needed.
 
-## Security and compliance limitation
+## Security and policy requirements
 
-Traffic to Google uses HTTPS and the read-only Picker scope. Downloads,
-filenames, and paths are validated before assets are atomically published to
-the asset store.
+This integration does not encrypt selected media or OAuth tokens itself. Google
+requires user data and OAuth tokens to be encrypted at rest, with keys managed
+appropriately. Use the integration only when encrypted persistent storage
+covers both the Home Assistant configuration, including
+`.storage/core.config_entries`, and the configured media path. Protect keys
+with a TPM, HSM, or equivalent key-management system. Encrypt backups that
+contain these data as well.
 
-The current version stores media, the database, and Home Assistant's standard
-token storage without its own application-level encryption. The operator must
-use volume encryption and encrypted backups. Without this protection, the
-installation does not satisfy Google's at-rest encryption requirement and must
-not be distributed as a compliant integration.
+The setup flow requires the operator to confirm this condition immediately
+before Google OAuth. The integration cannot inspect or enforce host encryption,
+so this confirmation is not technical verification. The operator must ensure
+the deployment meets Google requirements. The use of information received from
+Google Photos APIs will adhere to the Google User Data Policy, including the
+Limited Use requirements.
 
-Privacy or security concerns can be reported through the repository's issue
-tracker. Do not attach tokens, Picker URIs, photos, or other personal data.
+Publishing this repository does not mean Google has verified the OAuth
+application. Google requires OAuth verification for Photos API applications;
+confirm applicable scope classification and any security assessment with the
+production Google Cloud project before offering access to other users.
+
+Restrict access to Home Assistant and its media storage. Do not attach OAuth
+tokens, Picker session URLs, selected media, or personal diagnostics to public
+issues.

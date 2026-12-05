@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
-from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import ImporterConfigEntry
-from .const import CONF_IMPORT_DESTINATION, DEFAULT_COLLECTION, DEFAULT_OPTIONS
 from .entity import ImporterEntity
 from .models import AuthenticationError
 from .runtime import ImporterRuntime
@@ -23,15 +21,13 @@ async def async_setup_entry(
     async_add_entities(
         [
             ImportMediaButton(entry.runtime_data),
-            RefreshHistoryButton(entry.runtime_data),
-            RebuildViewsButton(entry.runtime_data),
             CancelImportButton(entry.runtime_data),
         ]
     )
 
 
 class ImportMediaButton(ImporterEntity, ButtonEntity):
-    """Create a Picker session for the selected destination."""
+    """Create a new Google Photos Picker session."""
 
     _attr_translation_key = "import_media"
     _attr_suggested_object_id = "google_photos_import"
@@ -47,51 +43,12 @@ class ImportMediaButton(ImporterEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         """Start an import and publish the link via notification/status sensor."""
-        destination = str(
-            self.runtime.entry.options.get(
-                CONF_IMPORT_DESTINATION,
-                DEFAULT_OPTIONS[CONF_IMPORT_DESTINATION],
-            )
-        )
-        if destination not in self.runtime.collections:
-            destination = DEFAULT_COLLECTION
         try:
-            await self.runtime.importer.async_start(destination)
+            await self.runtime.importer.async_start()
         except AuthenticationError:
             # Home Assistant has already started the config-entry reauth flow.
             # Keep the login-required state without showing a button error.
             return
-
-
-class RefreshHistoryButton(ImporterEntity, ButtonEntity):
-    """Recompute the seasonal view now."""
-
-    _attr_translation_key = "refresh_on_this_week"
-    _attr_suggested_object_id = "google_photos_refresh_on_this_week"
-    _attr_icon = "mdi:calendar-refresh"
-
-    def __init__(self, runtime: ImporterRuntime) -> None:
-        super().__init__(runtime, "refresh_on_this_week")
-
-    async def async_press(self) -> None:
-        """Refresh the indexed seasonal selection."""
-        await self.runtime.async_refresh_history()
-
-
-class RebuildViewsButton(ImporterEntity, ButtonEntity):
-    """Re-materialize all collection folders."""
-
-    _attr_translation_key = "rebuild_views"
-    _attr_suggested_object_id = "google_photos_rebuild_views"
-    _attr_icon = "mdi:folder-refresh"
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, runtime: ImporterRuntime) -> None:
-        super().__init__(runtime, "rebuild_views")
-
-    async def async_press(self) -> None:
-        """Rebuild all zero-copy views."""
-        await self.runtime.async_rebuild_all_views()
 
 
 class CancelImportButton(ImporterEntity, ButtonEntity):

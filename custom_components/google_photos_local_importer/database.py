@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import sqlite3
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
 from homeassistant.core import HomeAssistant
 
-from .const import DEFAULT_COLLECTIONS, ImportState, MediaKind
+from .const import ImportState, MediaKind
 from .models import AssetRecord, PickedMediaItem, StagedAsset
 
 SCHEMA_VERSION = 1
@@ -93,26 +92,10 @@ class LibraryDatabase:
                     last_seen_at TEXT NOT NULL
                 );
 
-                CREATE TABLE collections (
-                    id INTEGER PRIMARY KEY,
-                    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
-                    slug TEXT NOT NULL UNIQUE,
-                    system INTEGER NOT NULL DEFAULT 0 CHECK(system IN (0, 1)),
-                    created_at TEXT NOT NULL
-                );
-
-                CREATE TABLE asset_collections (
-                    asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
-                    collection_id INTEGER NOT NULL
-                        REFERENCES collections(id) ON DELETE CASCADE,
-                    added_at TEXT NOT NULL,
-                    PRIMARY KEY(asset_id, collection_id)
-                );
-
                 CREATE TABLE imports (
                     session_id TEXT PRIMARY KEY,
                     state TEXT NOT NULL,
-                    destination TEXT NOT NULL,
+                    destination TEXT NOT NULL DEFAULT '',
                     picker_uri TEXT,
                     expire_time TEXT NOT NULL,
                     selected_count INTEGER NOT NULL DEFAULT 0,
@@ -135,47 +118,16 @@ class LibraryDatabase:
                     PRIMARY KEY(session_id, google_media_item_id)
                 );
 
-                CREATE TABLE view_generations (
-                    view_name TEXT PRIMARY KEY,
-                    generated_for TEXT NOT NULL,
-                    asset_ids TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-
                 CREATE INDEX idx_assets_capture_year ON assets(capture_year);
-                CREATE INDEX idx_assets_day_of_year
-                    ON assets(day_of_year, capture_year);
-                CREATE INDEX idx_assets_month_day_year
-                    ON assets(month_day_key, capture_year, renderable, media_kind);
-                CREATE INDEX idx_assets_iso_week_year
-                    ON assets(iso_week, capture_year, renderable, media_kind);
                 CREATE INDEX idx_assets_kind_renderable
                     ON assets(media_kind, renderable);
                 CREATE INDEX idx_google_media_asset
                     ON google_media_items(asset_id);
-                CREATE INDEX idx_asset_collections_collection
-                    ON asset_collections(collection_id, asset_id);
                 CREATE INDEX idx_imports_state ON imports(state);
                 PRAGMA user_version = 1;
                 COMMIT;
                 """
             )
-        now = _utcnow()
-        connection.execute("BEGIN IMMEDIATE")
-        try:
-            for name in DEFAULT_COLLECTIONS:
-                connection.execute(
-                    """
-                    INSERT INTO collections(name, slug, system, created_at)
-                    VALUES (?, ?, 1, ?)
-                    ON CONFLICT(name) DO NOTHING
-                    """,
-                    (name, name, now),
-                )
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
 
     async def async_close(self) -> None:
         """Checkpoint and close the database."""
@@ -198,81 +150,6 @@ class LibraryDatabase:
             msg = "Database is not open"
             raise RuntimeError(msg)
         return self._connection
-
-    async def async_list_collections(self) -> list[dict[str, Any]]:
-        """Return all local collections."""
-        return await self._async_call(self._list_collections)
-
-    def _list_collections(self) -> list[dict[str, Any]]:
-        rows = self._require_connection().execute(
-            "SELECT id, name, slug, system FROM collections "
-            "ORDER BY name COLLATE NOCASE"
-        )
-        return [dict(row) for row in rows]
-
-    async def async_create_collection(self, name: str, slug: str) -> int:
-        """Create a local collection."""
-        return await self._async_call(self._create_collection, name, slug)
-
-    def _create_collection(self, name: str, slug: str) -> int:
-        cursor = self._require_connection().execute(
-            "INSERT INTO collections(name, slug, system, created_at) "
-            "VALUES (?, ?, 0, ?)",
-            (name, slug, _utcnow()),
-        )
-        if cursor.lastrowid is None:
-            raise RuntimeError("SQLite did not return a collection ID")
-        return cursor.lastrowid
-
-    async def async_delete_collection(self, name: str) -> str:
-        """Delete a non-system collection and return its slug."""
-        return await self._async_call(self._delete_collection, name)
-
-    def _delete_collection(self, name: str) -> str:
-        connection = self._require_connection()
-        row = connection.execute(
-            "SELECT id, slug, system FROM collections WHERE name = ? COLLATE NOCASE",
-            (name,),
-        ).fetchone()
-        if row is None:
-            raise KeyError(name)
-        if row["system"]:
-            raise ValueError("System collections cannot be deleted")
-        connection.execute("DELETE FROM collections WHERE id = ?", (row["id"],))
-        return str(row["slug"])
-
-    async def async_clear_collection(self, name: str) -> str:
-        """Remove all memberships from a collection and return its slug."""
-        return await self._async_call(self._clear_collection, name)
-
-    def _clear_collection(self, name: str) -> str:
-        connection = self._require_connection()
-        row = connection.execute(
-            "SELECT id, slug FROM collections WHERE name = ? COLLATE NOCASE",
-            (name,),
-        ).fetchone()
-        if row is None:
-            raise KeyError(name)
-        connection.execute(
-            "DELETE FROM asset_collections WHERE collection_id = ?", (row["id"],)
-        )
-        return str(row["slug"])
-
-    async def async_collection_slug(self, name: str) -> str:
-        """Resolve a collection name to its filesystem slug."""
-        return await self._async_call(self._collection_slug, name)
-
-    def _collection_slug(self, name: str) -> str:
-        row = (
-            self._require_connection()
-            .execute(
-                "SELECT slug FROM collections WHERE name = ? COLLATE NOCASE", (name,)
-            )
-            .fetchone()
-        )
-        if row is None:
-            raise KeyError(name)
-        return str(row["slug"])
 
     async def async_asset_for_google_id(self, google_id: str) -> AssetRecord | None:
         """Find an asset already associated with a Google media item."""
@@ -305,76 +182,33 @@ class LibraryDatabase:
         )
         return _asset_from_row(row) if row is not None else None
 
-    async def async_add_existing_to_collection(
-        self, google_id: str, collection: str
-    ) -> AssetRecord:
-        """Attach an existing Google item to another collection."""
-        return await self._async_call(
-            self._add_existing_to_collection, google_id, collection
-        )
+    async def async_mark_google_item_seen(self, google_id: str) -> None:
+        """Update the local dedup index when a selected item is already stored."""
+        await self._async_call(self._mark_google_item_seen, google_id)
 
-    def _add_existing_to_collection(
-        self, google_id: str, collection: str
-    ) -> AssetRecord:
-        connection = self._require_connection()
-        row = connection.execute(
-            """
-            SELECT a.*, c.id AS collection_id FROM assets a
-            JOIN google_media_items g ON g.asset_id = a.id
-            CROSS JOIN collections c
-            WHERE g.google_media_item_id = ? AND c.name = ? COLLATE NOCASE
-            """,
-            (google_id, collection),
-        ).fetchone()
-        if row is None:
-            raise KeyError(google_id)
-        now = _utcnow()
-        connection.execute("BEGIN IMMEDIATE")
-        try:
-            connection.execute(
-                "UPDATE google_media_items SET last_seen_at = ? "
-                "WHERE google_media_item_id = ?",
-                (now, google_id),
-            )
-            connection.execute(
-                """
-                INSERT INTO asset_collections(asset_id, collection_id, added_at)
-                VALUES (?, ?, ?)
-                ON CONFLICT(asset_id, collection_id) DO NOTHING
-                """,
-                (row["id"], row["collection_id"], now),
-            )
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
-        return _asset_from_row(row)
+    def _mark_google_item_seen(self, google_id: str) -> None:
+        self._require_connection().execute(
+            "UPDATE google_media_items SET last_seen_at = ? "
+            "WHERE google_media_item_id = ?",
+            (_utcnow(), google_id),
+        )
 
     async def async_register_asset(
         self,
         picked: PickedMediaItem,
         staged: StagedAsset,
         final_path: Path,
-        collection: str,
     ) -> tuple[AssetRecord, bool]:
-        """Insert or deduplicate an asset and attach it to a collection."""
-        return await self._async_call(
-            self._register_asset, picked, staged, final_path, collection
-        )
+        """Insert or deduplicate a local media item."""
+        return await self._async_call(self._register_asset, picked, staged, final_path)
 
     def _register_asset(
         self,
         picked: PickedMediaItem,
         staged: StagedAsset,
         final_path: Path,
-        collection: str,
     ) -> tuple[AssetRecord, bool]:
         connection = self._require_connection()
-        collection_row = connection.execute(
-            "SELECT id FROM collections WHERE name = ? COLLATE NOCASE", (collection,)
-        ).fetchone()
-        if collection_row is None:
-            raise KeyError(collection)
         now = _utcnow()
         inserted = False
         connection.execute("BEGIN IMMEDIATE")
@@ -431,14 +265,6 @@ class LibraryDatabase:
                 """,
                 (picked.google_id, asset_id, now, now),
             )
-            connection.execute(
-                """
-                INSERT INTO asset_collections(asset_id, collection_id, added_at)
-                VALUES (?, ?, ?)
-                ON CONFLICT(asset_id, collection_id) DO NOTHING
-                """,
-                (asset_id, collection_row["id"], now),
-            )
             row = connection.execute(
                 "SELECT * FROM assets WHERE id = ?", (asset_id,)
             ).fetchone()
@@ -449,120 +275,12 @@ class LibraryDatabase:
         assert row is not None
         return _asset_from_row(row), inserted
 
-    async def async_assets_for_collection(self, collection: str) -> list[AssetRecord]:
-        """Return all assets in a collection."""
-        return await self._async_call(self._assets_for_collection, collection)
+    async def async_all_assets(self) -> list[AssetRecord]:
+        """Return all indexed local media."""
+        return await self._async_call(self._all_assets)
 
-    def _assets_for_collection(self, collection: str) -> list[AssetRecord]:
-        rows = self._require_connection().execute(
-            """
-            SELECT a.* FROM assets a
-            JOIN asset_collections ac ON ac.asset_id = a.id
-            JOIN collections c ON c.id = ac.collection_id
-            WHERE c.name = ? COLLATE NOCASE
-            ORDER BY a.id
-            """,
-            (collection,),
-        )
-        return [_asset_from_row(row) for row in rows]
-
-    async def async_assets_by_ids(self, asset_ids: Sequence[int]) -> list[AssetRecord]:
-        """Return assets for IDs while preserving the requested order."""
-        if not asset_ids:
-            return []
-        return await self._async_call(self._assets_by_ids, tuple(asset_ids))
-
-    def _assets_by_ids(self, asset_ids: tuple[int, ...]) -> list[AssetRecord]:
-        placeholders = ",".join("?" for _ in asset_ids)
-        rows = self._require_connection().execute(
-            f"SELECT * FROM assets WHERE id IN ({placeholders})",
-            asset_ids,
-        )
-        by_id = {int(row["id"]): _asset_from_row(row) for row in rows}
-        return [by_id[asset_id] for asset_id in asset_ids if asset_id in by_id]
-
-    async def async_query_history(
-        self,
-        *,
-        month_day_keys: Sequence[int] | None,
-        iso_week: int | None,
-        current_year: int,
-        minimum_year: int | None,
-        exact_years: Sequence[int] | None,
-    ) -> list[AssetRecord]:
-        """Query renderable historical photographs using indexed metadata."""
-        return await self._async_call(
-            self._query_history,
-            tuple(month_day_keys) if month_day_keys is not None else None,
-            iso_week,
-            current_year,
-            minimum_year,
-            tuple(exact_years) if exact_years is not None else None,
-        )
-
-    def _query_history(
-        self,
-        month_day_keys: tuple[int, ...] | None,
-        iso_week: int | None,
-        current_year: int,
-        minimum_year: int | None,
-        exact_years: tuple[int, ...] | None,
-    ) -> list[AssetRecord]:
-        clauses = [
-            "a.media_kind = 'photo'",
-            "a.renderable = 1",
-            "EXISTS (SELECT 1 FROM asset_collections ac WHERE ac.asset_id = a.id)",
-        ]
-        params: list[Any] = []
-        if month_day_keys is not None:
-            if not month_day_keys:
-                return []
-            placeholders = ",".join("?" for _ in month_day_keys)
-            clauses.append(f"a.month_day_key IN ({placeholders})")
-            params.extend(month_day_keys)
-        elif iso_week is not None:
-            clauses.append("a.iso_week = ?")
-            params.append(iso_week)
-        else:
-            raise ValueError("month_day_keys or iso_week is required")
-        clauses.append("a.capture_year < ?")
-        params.append(current_year)
-        if minimum_year is not None:
-            clauses.append("a.capture_year >= ?")
-            params.append(minimum_year)
-        if exact_years is not None:
-            if not exact_years:
-                return []
-            placeholders = ",".join("?" for _ in exact_years)
-            clauses.append(f"a.capture_year IN ({placeholders})")
-            params.extend(exact_years)
-        sql = "SELECT a.* FROM assets a WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY a.capture_date DESC, a.id"
-        rows = self._require_connection().execute(sql, params)
-        return [_asset_from_row(row) for row in rows]
-
-    async def async_fallback_assets(
-        self, excluded_ids: Iterable[int]
-    ) -> list[AssetRecord]:
-        """Return renderable photos from the normal collection."""
-        return await self._async_call(self._fallback_assets, tuple(excluded_ids))
-
-    def _fallback_assets(self, excluded_ids: tuple[int, ...]) -> list[AssetRecord]:
-        sql = """
-            SELECT a.* FROM assets a
-            JOIN asset_collections ac ON ac.asset_id = a.id
-            JOIN collections c ON c.id = ac.collection_id
-            WHERE c.slug = 'normale'
-              AND a.media_kind = 'photo'
-              AND a.renderable = 1
-        """
-        params: list[Any] = []
-        if excluded_ids:
-            placeholders = ",".join("?" for _ in excluded_ids)
-            sql += f" AND a.id NOT IN ({placeholders})"
-            params.extend(excluded_ids)
-        sql += " ORDER BY a.id"
-        rows = self._require_connection().execute(sql, params)
+    def _all_assets(self) -> list[AssetRecord]:
+        rows = self._require_connection().execute("SELECT * FROM assets ORDER BY id")
         return [_asset_from_row(row) for row in rows]
 
     async def async_library_stats(self) -> dict[str, int]:
@@ -593,7 +311,6 @@ class LibraryDatabase:
         self,
         session_id: str,
         state: ImportState,
-        destination: str,
         picker_uri: str | None,
         expire_time: datetime,
     ) -> None:
@@ -602,7 +319,6 @@ class LibraryDatabase:
             self._save_import,
             session_id,
             state,
-            destination,
             picker_uri,
             expire_time,
         )
@@ -611,7 +327,6 @@ class LibraryDatabase:
         self,
         session_id: str,
         state: ImportState,
-        destination: str,
         picker_uri: str | None,
         expire_time: datetime,
     ) -> None:
@@ -621,10 +336,9 @@ class LibraryDatabase:
             INSERT INTO imports(
                 session_id, state, destination, picker_uri, expire_time,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, '', ?, ?, ?, ?)
             ON CONFLICT(session_id) DO UPDATE SET
                 state = excluded.state,
-                destination = excluded.destination,
                 picker_uri = excluded.picker_uri,
                 expire_time = excluded.expire_time,
                 updated_at = excluded.updated_at
@@ -632,7 +346,6 @@ class LibraryDatabase:
             (
                 session_id,
                 state,
-                destination,
                 picker_uri,
                 expire_time.isoformat(),
                 now,
@@ -746,82 +459,14 @@ class LibraryDatabase:
         )
         return dict(row) if row is not None else None
 
-    async def async_latest_import(self) -> dict[str, Any] | None:
-        """Return the latest durable import for sensor restoration."""
-        return await self._async_call(self._latest_import)
+    async def async_delete_import(self, session_id: str) -> None:
+        """Delete a finished session instead of retaining import history."""
+        await self._async_call(self._delete_import, session_id)
 
-    def _latest_import(self) -> dict[str, Any] | None:
-        row = (
-            self._require_connection()
-            .execute("SELECT * FROM imports ORDER BY created_at DESC LIMIT 1")
-            .fetchone()
-        )
-        return dict(row) if row is not None else None
-
-    async def async_save_view_generation(
-        self, view_name: str, generated_for: str, asset_ids: Sequence[int]
-    ) -> None:
-        """Persist the active materialized view metadata."""
-        await self._async_call(
-            self._save_view_generation, view_name, generated_for, tuple(asset_ids)
-        )
-
-    def _save_view_generation(
-        self, view_name: str, generated_for: str, asset_ids: tuple[int, ...]
-    ) -> None:
+    def _delete_import(self, session_id: str) -> None:
         self._require_connection().execute(
-            """
-            INSERT INTO view_generations(
-                view_name, generated_for, asset_ids, updated_at
-            )
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(view_name) DO UPDATE SET
-                generated_for = excluded.generated_for,
-                asset_ids = excluded.asset_ids,
-                updated_at = excluded.updated_at
-            """,
-            (view_name, generated_for, json.dumps(asset_ids), _utcnow()),
+            "DELETE FROM imports WHERE session_id = ?", (session_id,)
         )
-
-    async def async_view_generation(self, view_name: str) -> dict[str, Any] | None:
-        """Return materialized view metadata."""
-        return await self._async_call(self._view_generation, view_name)
-
-    def _view_generation(self, view_name: str) -> dict[str, Any] | None:
-        row = (
-            self._require_connection()
-            .execute("SELECT * FROM view_generations WHERE view_name = ?", (view_name,))
-            .fetchone()
-        )
-        if row is None:
-            return None
-        result = dict(row)
-        result["asset_ids"] = tuple(json.loads(result["asset_ids"]))
-        return result
-
-    async def async_purge_orphans(self) -> list[AssetRecord]:
-        """Delete database records for assets with no collection membership."""
-        return await self._async_call(self._purge_orphans)
-
-    def _purge_orphans(self) -> list[AssetRecord]:
-        connection = self._require_connection()
-        rows = list(
-            connection.execute(
-                """
-                SELECT a.* FROM assets a
-                WHERE NOT EXISTS(
-                    SELECT 1 FROM asset_collections ac WHERE ac.asset_id = a.id
-                )
-                """
-            )
-        )
-        assets = [_asset_from_row(row) for row in rows]
-        if assets:
-            connection.executemany(
-                "DELETE FROM assets WHERE id = ?",
-                [(asset.asset_id,) for asset in assets],
-            )
-        return assets
 
     async def async_delete_all_data(self) -> list[Path]:
         """Remove all library rows and return asset paths for deletion."""
@@ -836,8 +481,6 @@ class LibraryDatabase:
         try:
             connection.execute("DELETE FROM import_items")
             connection.execute("DELETE FROM imports")
-            connection.execute("DELETE FROM view_generations")
-            connection.execute("DELETE FROM asset_collections")
             connection.execute("DELETE FROM google_media_items")
             connection.execute("DELETE FROM assets")
             connection.execute("COMMIT")

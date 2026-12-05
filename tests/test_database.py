@@ -29,7 +29,6 @@ async def test_sha256_and_google_id_deduplication(database, tmp_path: Path) -> N
         datetime(2020, 6, 1, tzinfo=UTC),
         google_id="google-two",
         sha256=sha,
-        collection="natale",
     )
     assert not inserted
     assert duplicate_id == asset_id
@@ -50,7 +49,6 @@ async def test_import_state_is_resumable(database) -> None:
     await database.async_save_import(
         "session-1",
         ImportState.WAITING_FOR_SELECTION,
-        "normale",
         "https://photos.google.com/picker",
         expires,
     )

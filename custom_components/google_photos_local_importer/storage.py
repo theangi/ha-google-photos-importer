@@ -59,10 +59,11 @@ class MediaStorage:
         """Initialize paths without touching the filesystem."""
         self._hass = hass
         self.root = root.resolve(strict=False)
-        self.assets_dir = self.root / "assets"
-        self.views_dir = self.root / "views"
-        self.metadata_dir = self.root / "metadata"
-        self.staging_dir = self.root / ".staging"
+        self.data_dir = self.root / ".google_photos_local_importer"
+        self.assets_dir = self.data_dir / "assets"
+        self.views_dir = self.root
+        self.metadata_dir = self.data_dir / "metadata"
+        self.staging_dir = self.data_dir / "staging"
         self._link_mode: str | None = None
 
     @property
@@ -78,14 +79,15 @@ class MediaStorage:
         return self._link_mode
 
     async def async_prepare(self) -> None:
-        """Create the storage tree and verify a zero-copy view mechanism."""
+        """Create hidden index data and verify zero-copy media output."""
         self._link_mode = await self._hass.async_add_executor_job(self._prepare)
 
     def _prepare(self) -> str:
         for path in (
             self.assets_dir / "photos",
             self.assets_dir / "videos",
-            self.views_dir,
+            self.views_dir / "photos",
+            self.views_dir / "videos",
             self.metadata_dir,
             self.staging_dir,
         ):
@@ -273,25 +275,12 @@ class MediaStorage:
             with suppress(OSError):
                 parent.rmdir()
 
-    async def async_rebuild_collection(
-        self, slug: str, assets: Sequence[AssetRecord]
-    ) -> None:
-        """Build photo, video, and unsupported-photo views for a collection."""
-        safe_slug = sanitize_slug(slug)
-        renderable = [
-            asset
-            for asset in assets
-            if asset.kind is MediaKind.PHOTO and asset.renderable
-        ]
+    async def async_rebuild_output(self, assets: Sequence[AssetRecord]) -> None:
+        """Build the photo/video output in the configured folder."""
+        renderable = [asset for asset in assets if asset.kind is MediaKind.PHOTO]
         videos = [asset for asset in assets if asset.kind is MediaKind.VIDEO]
-        unsupported = [
-            asset
-            for asset in assets
-            if asset.kind is MediaKind.PHOTO and not asset.renderable
-        ]
-        await self.async_rebuild_view(Path(safe_slug), renderable)
-        await self.async_rebuild_view(Path("videos") / safe_slug, videos)
-        await self.async_rebuild_view(Path("unsupported") / safe_slug, unsupported)
+        await self.async_rebuild_view(Path("photos"), renderable)
+        await self.async_rebuild_view(Path("videos"), videos)
 
     async def async_rebuild_view(
         self, relative_view: Path, assets: Sequence[AssetRecord]
@@ -360,7 +349,9 @@ class MediaStorage:
         candidates = sorted(
             (
                 path
-                for path in self.views_dir.rglob("*")
+                for output_dir in (self.views_dir / "photos", self.views_dir / "videos")
+                if output_dir.exists()
+                for path in output_dir.iterdir()
                 if path.name.startswith((".tmp-view-", ".old-view-"))
             ),
             key=lambda path: len(path.parts),
@@ -381,12 +372,12 @@ def sanitize_filename(filename: str) -> str:
     return basename[:120] or "media"
 
 
-def sanitize_slug(value: str) -> str:
-    """Return a safe lowercase collection slug."""
-    slug = _SAFE_COMPONENT.sub("-", value.strip().lower()).strip("-._")
-    if not slug or slug in {".", ".."}:
-        raise StorageError("Collection name does not produce a safe slug")
-    return slug[:64]
+def sanitize_folder_name(value: str) -> str:
+    """Return a safe folder name for initial configuration."""
+    name = _SAFE_COMPONENT.sub("-", value.strip().lower()).strip("-._")
+    if not name or name in {".", ".."}:
+        raise StorageError("Folder name does not produce a safe path")
+    return name[:64]
 
 
 def _view_filename(asset: AssetRecord) -> str:

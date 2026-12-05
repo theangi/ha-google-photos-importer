@@ -14,7 +14,6 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.google_photos_local_importer import update
 from custom_components.google_photos_local_importer.const import (
-    CONF_GITHUB_RELEASE_TOKEN,
     DOMAIN,
 )
 
@@ -63,9 +62,7 @@ async def test_release_offered_and_installed(hass, tmp_path: Path) -> None:
             ],
         }
     ).encode()
-    entry = MockConfigEntry(
-        domain=DOMAIN, options={CONF_GITHUB_RELEASE_TOKEN: "test-token"}
-    )
+    entry = MockConfigEntry(domain=DOMAIN)
     entity = update.ImporterUpdate(entry)
     entity.hass = hass
     with (

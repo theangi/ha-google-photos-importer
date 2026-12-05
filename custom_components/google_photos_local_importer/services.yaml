@@ -1,63 +1,16 @@
 start_import:
-  name: Start Google Photos import
-  description: Create an official Picker session and return its external URL.
-  fields:
-    import_destination:
-      name: Destination
-      description: Local collection that will receive the selected media.
-      required: false
-      selector:
-        text:
-
+  name: Start import
+  description: Open an official Google Photos Picker session for this Home Assistant instance.
 cancel_import:
   name: Cancel import
-  description: Cancel the current Picker wait or local download batch.
-
-create_collection:
-  name: Create collection
-  description: Create a curated local collection.
-  fields:
-    name:
-      name: Name
-      required: true
-      selector:
-        text:
-
-delete_collection:
-  name: Delete collection
-  description: Delete a custom collection and assets that have no other membership.
-  fields:
-    name:
-      name: Name
-      required: true
-      selector:
-        text:
-
-clear_collection:
-  name: Clear collection
-  description: Remove every membership from a collection and purge orphan assets.
-  fields:
-    name:
-      name: Name
-      required: true
-      selector:
-        text:
-
-rebuild_views:
-  name: Rebuild views
-  description: Recreate all zero-copy collection and On This Week directories.
-
-refresh_on_this_week:
-  name: Refresh On This Week
-  description: Recompute the indexed seasonal photo selection immediately.
-
+  description: Cancel the active Picker session or local download batch.
 delete_all_local_data:
   name: Delete all local data
-  description: Permanently delete all indexed local copies and memberships.
+  description: Delete the importer's indexed local media. This cannot be undone.
   fields:
     confirm:
       name: Confirmation
-      description: Enter DELETE exactly.
       required: true
       selector:
         text:
+      description: Enter DELETE to confirm.

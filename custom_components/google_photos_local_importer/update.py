@@ -24,7 +24,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from packaging.version import Version
 
 from . import ImporterConfigEntry
-from .const import CONF_GITHUB_RELEASE_TOKEN, DOMAIN, NAME
+from .const import DOMAIN, NAME
 
 SCAN_INTERVAL = timedelta(hours=1)
 REPO = "theangi/ha-google-photos-importer"
@@ -93,28 +93,15 @@ class ImporterUpdate(UpdateEntity):
     _attr_title = NAME
 
     def __init__(self, entry: ImporterConfigEntry) -> None:
-        self._entry = entry
-        self._token = str(entry.options.get(CONF_GITHUB_RELEASE_TOKEN, ""))
         self._attr_unique_id = f"{entry.entry_id}_integration_update"
         self._asset: tuple[str, int, str] | None = None
 
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        self.async_on_remove(
-            self._entry.add_update_listener(self._async_options_changed)
-        )
-
-    async def _async_options_changed(
-        self, _hass: HomeAssistant, entry: ImporterConfigEntry
-    ) -> None:
-        token = str(entry.options.get(CONF_GITHUB_RELEASE_TOKEN, ""))
-        if token != self._token:
-            self._token = token
-            await self.async_update_ha_state(force_refresh=True)
-
     async def _get(self, url: str, accept: str) -> bytes:
         session = async_get_clientsession(self.hass)
-        headers = {"Authorization": f"Bearer {self._token}", "Accept": accept}
+        headers = {
+            "Accept": accept,
+            "User-Agent": "Home-Assistant-Google-Photos-Local-Importer",
+        }
         async with session.get(
             url, headers=headers, timeout=aiohttp.ClientTimeout(total=60)
         ) as r:
@@ -134,8 +121,6 @@ class ImporterUpdate(UpdateEntity):
         self._attr_installed_version = await self.hass.async_add_executor_job(
             disk_version, TARGET
         )
-        if not self._token:
-            return
         try:
             release = json.loads(
                 await self._get(f"{API}/releases/latest", "application/vnd.github+json")
@@ -143,7 +128,11 @@ class ImporterUpdate(UpdateEntity):
             tag = release["tag_name"]
             if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
                 raise ValueError("Unsupported tag")
-            asset = next(a for a in release["assets"] if a["name"] == ASSET_NAME)
+            asset = next(
+                (a for a in release["assets"] if a["name"] == ASSET_NAME), None
+            )
+            if asset is None:
+                raise ValueError("Release archive is missing")
             if not isinstance(asset["id"], int) or not re.fullmatch(
                 r"sha256:[a-f0-9]{64}", asset["digest"]
             ):
@@ -159,7 +148,6 @@ class ImporterUpdate(UpdateEntity):
             ValueError,
             TypeError,
             KeyError,
-            StopIteration,
         ):
             return
 

@@ -17,54 +17,32 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.selector import (
-    BooleanSelector,
-    NumberSelector,
-    NumberSelectorConfig,
-    NumberSelectorMode,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
     TextSelector,
-    TextSelectorConfig,
-    TextSelectorType,
 )
 
 from .const import (
-    CONF_ALBUM_SLIDESHOW_ENTRY_IDS,
-    CONF_AUTO_EXPAND,
-    CONF_CUSTOM_WINDOW_DAYS,
-    CONF_DOWNLOAD_CONCURRENCY,
-    CONF_EXACT_YEARS_AGO,
-    CONF_FALLBACK_MODE,
-    CONF_GITHUB_RELEASE_TOKEN,
-    CONF_HISTORY_MODE,
-    CONF_IMPORT_DESTINATION,
-    CONF_MAX_WINDOW_DAYS,
     CONF_MEDIA_DIR,
-    CONF_MINIMUM_PHOTOS,
+    CONF_MEDIA_TYPES,
     CONF_ROOT_FOLDER,
     CONF_STORAGE_PATH,
-    CONF_YEAR_FILTER,
     CONFIG_ENTRY_VERSION,
-    DEFAULT_COLLECTION,
     DEFAULT_MEDIA_DIR,
     DEFAULT_OPTIONS,
     DEFAULT_ROOT_FOLDER,
     DOMAIN,
-    MAX_CONFIGURABLE_WINDOW_DAYS,
     NAME,
     PICKER_SCOPE,
     PRIVACY_URL,
-    FallbackMode,
-    HistoryMode,
-    YearFilter,
 )
-from .history import parse_exact_years
 from .models import ImportAlreadyRunningError, StorageError
 from .runtime import ImporterRuntime
-from .storage import resolve_library_path, sanitize_slug
+from .storage import resolve_library_path, sanitize_folder_name
 
 _LOGGER = logging.getLogger(__name__)
+CONF_CONFIRM_ENCRYPTED_STORAGE = "confirm_encrypted_storage"
 
 
 class GooglePhotosLocalImporterConfigFlow(
@@ -123,7 +101,7 @@ class GooglePhotosLocalImporterConfigFlow(
                 description_placeholders={"privacy_url": PRIVACY_URL},
             )
         try:
-            root = sanitize_slug(str(user_input[CONF_ROOT_FOLDER]))
+            root = sanitize_folder_name(str(user_input[CONF_ROOT_FOLDER]))
         except ValueError, StorageError:
             return self.async_show_form(
                 step_id="user",
@@ -141,6 +119,42 @@ class GooglePhotosLocalImporterConfigFlow(
             CONF_ROOT_FOLDER: root,
         }
         return await self.async_step_pick_implementation()
+
+    async def async_step_auth(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the encrypted-storage requirement immediately before OAuth."""
+        if user_input is not None:
+            return await super().async_step_auth(user_input)
+        return self.async_show_form(
+            step_id="security_confirm",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_CONFIRM_ENCRYPTED_STORAGE, default=False): bool}
+            ),
+            description_placeholders={"privacy_url": PRIVACY_URL},
+        )
+
+    async def async_step_security_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Require affirmative confirmation before redirecting to Google."""
+        schema = vol.Schema(
+            {vol.Required(CONF_CONFIRM_ENCRYPTED_STORAGE, default=False): bool}
+        )
+        if user_input is None:
+            return self.async_show_form(
+                step_id="security_confirm",
+                data_schema=schema,
+                description_placeholders={"privacy_url": PRIVACY_URL},
+            )
+        if not user_input.get(CONF_CONFIRM_ENCRYPTED_STORAGE):
+            return self.async_show_form(
+                step_id="security_confirm",
+                data_schema=schema,
+                errors={CONF_CONFIRM_ENCRYPTED_STORAGE: "encrypted_storage_required"},
+                description_placeholders={"privacy_url": PRIVACY_URL},
+            )
+        return await super().async_step_auth()
 
     async def async_oauth_create_entry(self, data: dict[str, Any]) -> ConfigFlowResult:
         """Create or update the single OAuth-backed entry."""
@@ -182,7 +196,10 @@ class GooglePhotosLocalImporterConfigFlow(
 
 
 class ImporterOptionsFlow(OptionsFlow):
-    """Configure history behavior or start an interactive import."""
+    """Configure importer behavior or start an interactive import."""
+
+    def __init__(self) -> None:
+        self._pending_options: dict[str, Any] | None = None
 
     async def async_step_init(
         self, _user_input: dict[str, Any] | None = None
@@ -190,13 +207,13 @@ class ImporterOptionsFlow(OptionsFlow):
         """Show the two intentional options workflows."""
         return self.async_show_menu(
             step_id="init",
-            menu_options=["settings", "import_media", "github_updates"],
+            menu_options=["settings", "import_media"],
         )
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Edit storage, history, fallback, and importer tuning."""
+        """Edit the destination path and media types."""
         entry = self.config_entry
         current = {**DEFAULT_OPTIONS, **entry.options}
         media_base = self.hass.config.media_dirs.get(entry.data[CONF_MEDIA_DIR], "")
@@ -208,7 +225,7 @@ class ImporterOptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             options = {**entry.options, **user_input}
-            path_input = options.pop(CONF_STORAGE_PATH)
+            path_input = str(options.pop(CONF_STORAGE_PATH)).strip()
             try:
                 root = await self.hass.async_add_executor_job(
                     resolve_library_path,
@@ -227,73 +244,32 @@ class ImporterOptionsFlow(OptionsFlow):
                     errors[CONF_STORAGE_PATH] = "import_already_running"
                 if path_input != current_path or CONF_STORAGE_PATH in entry.options:
                     options[CONF_STORAGE_PATH] = str(root)
-            try:
-                parse_exact_years(str(user_input[CONF_EXACT_YEARS_AGO]))
-                if int(user_input[CONF_MAX_WINDOW_DAYS]) < int(
-                    user_input[CONF_CUSTOM_WINDOW_DAYS]
-                ):
-                    raise ValueError
-            except TypeError, ValueError:
-                errors["base"] = "invalid_history_options"
             if not errors:
+                options[CONF_STORAGE_PATH] = str(root)
+                previous = str(entry.options.get(CONF_STORAGE_PATH) or current_path)
+                if str(root) != previous:
+                    self._pending_options = options
+                    return self.async_show_form(
+                        step_id="path_change_confirm",
+                        data_schema=vol.Schema({}),
+                        description_placeholders={
+                            "previous_path": previous,
+                            "new_path": str(root),
+                        },
+                    )
                 return self.async_create_entry(title="", data=options)
         schema = vol.Schema(
             {
                 vol.Required(CONF_STORAGE_PATH, default=path_input): TextSelector(),
                 vol.Required(
-                    CONF_HISTORY_MODE, default=current[CONF_HISTORY_MODE]
+                    CONF_MEDIA_TYPES, default=current[CONF_MEDIA_TYPES]
                 ): SelectSelector(
                     SelectSelectorConfig(
-                        options=[mode.value for mode in HistoryMode],
+                        options=["photos", "photos_and_videos"],
                         mode=SelectSelectorMode.DROPDOWN,
-                        translation_key="history_mode",
+                        translation_key="media_types",
                     )
                 ),
-                vol.Required(
-                    CONF_CUSTOM_WINDOW_DAYS,
-                    default=current[CONF_CUSTOM_WINDOW_DAYS],
-                ): _number_selector(0, MAX_CONFIGURABLE_WINDOW_DAYS),
-                vol.Required(
-                    CONF_MINIMUM_PHOTOS,
-                    default=current[CONF_MINIMUM_PHOTOS],
-                ): _number_selector(0, 500),
-                vol.Required(
-                    CONF_MAX_WINDOW_DAYS,
-                    default=current[CONF_MAX_WINDOW_DAYS],
-                ): _number_selector(0, MAX_CONFIGURABLE_WINDOW_DAYS),
-                vol.Required(
-                    CONF_AUTO_EXPAND, default=current[CONF_AUTO_EXPAND]
-                ): BooleanSelector(),
-                vol.Required(
-                    CONF_YEAR_FILTER, default=current[CONF_YEAR_FILTER]
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=[item.value for item in YearFilter],
-                        mode=SelectSelectorMode.DROPDOWN,
-                        translation_key="year_filter",
-                    )
-                ),
-                vol.Required(
-                    CONF_EXACT_YEARS_AGO,
-                    default=current[CONF_EXACT_YEARS_AGO],
-                ): TextSelector(),
-                vol.Required(
-                    CONF_FALLBACK_MODE, default=current[CONF_FALLBACK_MODE]
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=[item.value for item in FallbackMode],
-                        mode=SelectSelectorMode.DROPDOWN,
-                        translation_key="fallback_mode",
-                    )
-                ),
-                vol.Required(
-                    CONF_DOWNLOAD_CONCURRENCY,
-                    default=current[CONF_DOWNLOAD_CONCURRENCY],
-                ): _number_selector(1, 8),
-                vol.Optional(
-                    CONF_ALBUM_SLIDESHOW_ENTRY_IDS,
-                    default=current[CONF_ALBUM_SLIDESHOW_ENTRY_IDS],
-                ): TextSelector(),
             }
         )
         return self.async_show_form(
@@ -302,27 +278,12 @@ class ImporterOptionsFlow(OptionsFlow):
             errors=errors,
         )
 
-    async def async_step_github_updates(
-        self, user_input: dict[str, Any] | None = None
+    async def async_step_path_change_confirm(
+        self, _user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Store or clear the private GitHub release credential."""
-        if user_input is not None:
-            options = dict(self.config_entry.options)
-            token = user_input.get(CONF_GITHUB_RELEASE_TOKEN, "").strip()
-            if token:
-                options[CONF_GITHUB_RELEASE_TOKEN] = token
-            else:
-                options.pop(CONF_GITHUB_RELEASE_TOKEN, None)
-            return self.async_create_entry(title="", data=options)
-        return self.async_show_form(
-            step_id="github_updates",
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(CONF_GITHUB_RELEASE_TOKEN): TextSelector(
-                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                    ),
-                }
-            ),
+        """Confirm the new location after explaining duplicate-file risk."""
+        return self.async_create_entry(
+            title="", data=self._pending_options or dict(self.config_entry.options)
         )
 
     async def async_step_import_media(
@@ -330,44 +291,17 @@ class ImporterOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         """Start Picker and expose the official external URL."""
         runtime: ImporterRuntime = self.config_entry.runtime_data
-        destinations = list(runtime.collections)
         if user_input is None:
-            selected = str(
-                self.config_entry.options.get(
-                    CONF_IMPORT_DESTINATION,
-                    DEFAULT_OPTIONS[CONF_IMPORT_DESTINATION],
-                )
-            )
-            default_destination = (
-                selected
-                if selected in destinations
-                else (
-                    DEFAULT_COLLECTION
-                    if DEFAULT_COLLECTION in destinations
-                    else destinations[0]
-                )
-            )
             return self.async_show_form(
                 step_id="import_media",
-                data_schema=vol.Schema(
-                    {
-                        vol.Required(
-                            CONF_IMPORT_DESTINATION,
-                            default=default_destination,
-                        ): vol.In(destinations)
-                    }
-                ),
+                data_schema=vol.Schema({}),
             )
         try:
-            session = await runtime.importer.async_start(
-                str(user_input[CONF_IMPORT_DESTINATION])
-            )
+            session = await runtime.importer.async_start()
         except ImportAlreadyRunningError:
             return self.async_show_form(
                 step_id="import_media",
-                data_schema=vol.Schema(
-                    {vol.Required(CONF_IMPORT_DESTINATION): vol.In(destinations)}
-                ),
+                data_schema=vol.Schema({}),
                 errors={"base": "import_already_running"},
             )
         picker_uri = session.picker_uri
@@ -383,14 +317,3 @@ class ImporterOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         """Close options; the durable import continues in the background."""
         return self.async_create_entry(title="", data=dict(self.config_entry.options))
-
-
-def _number_selector(minimum: int, maximum: int) -> NumberSelector:
-    return NumberSelector(
-        NumberSelectorConfig(
-            min=minimum,
-            max=maximum,
-            step=1,
-            mode=NumberSelectorMode.BOX,
-        )
-    )
