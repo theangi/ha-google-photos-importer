@@ -49,9 +49,33 @@ test("Import reports expired Google authorization clearly", async () => {
 
   assert.equal(
     panel._error,
-    "Google authorization has expired. Reconnect Google in Home Assistant, then try again.",
+    "Your Google authorization has expired, so Home Assistant could not start the import. Reconnect your Google account in Home Assistant, then try again.",
   );
   assert.equal(panel._reauthRequired, true);
+});
+
+test("Authentication error renders a prominent recovery card", () => {
+  const panel = makePanel(async () => {}, "login_required");
+  panel._error = panel._text("authExpired");
+  panel._reauthRequired = true;
+  panel.shadowRoot = {
+    innerHTML: "",
+    getElementById: () => null,
+    querySelectorAll: () => [],
+  };
+
+  Panel.prototype._render.call(panel);
+
+  assert.match(panel.shadowRoot.innerHTML, /class="auth-error" role="alert"/);
+  assert.match(panel.shadowRoot.innerHTML, /Reconnect Google Photos/);
+  assert.match(panel.shadowRoot.innerHTML, /href="\/config\/integrations"/);
+  assert.match(panel.shadowRoot.innerHTML, /Open Integrations/);
+  assert.doesNotMatch(panel.shadowRoot.innerHTML, /class="error" role="alert"/);
+
+  panel._hass.language = "it";
+  Panel.prototype._render.call(panel);
+  assert.match(panel.shadowRoot.innerHTML, /Ricollega Google Photos/);
+  assert.match(panel.shadowRoot.innerHTML, /Apri Integrazioni/);
 });
 
 test("Import does not misreport a service failure as a gallery load failure", async () => {

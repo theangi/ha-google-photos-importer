@@ -91,7 +91,8 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       import: ["Import photos", "Importa foto"],
       importing: ["Opening Google Photos…", "Apertura di Google Photos…"],
       importError: ["Could not start the import.", "Impossibile avviare l'importazione."],
-      authExpired: ["Google authorization has expired. Reconnect Google in Home Assistant, then try again.", "L'autorizzazione Google è scaduta. Ricollega Google in Home Assistant, poi riprova."],
+      authTitle: ["Reconnect Google Photos", "Ricollega Google Photos"],
+      authExpired: ["Your Google authorization has expired, so Home Assistant could not start the import. Reconnect your Google account in Home Assistant, then try again.", "L'autorizzazione Google è scaduta, quindi Home Assistant non ha potuto avviare l'importazione. Ricollega il tuo account Google in Home Assistant, poi riprova."],
       openIntegrations: ["Open Integrations", "Apri Integrazioni"],
       location: ["Saved in", "Salvate in"],
       delete: ["Delete photo", "Elimina foto"],
@@ -168,6 +169,13 @@ class GooglePhotosGalleryPanel extends HTMLElement {
         .import-status a { color:var(--primary-color); }
         .empty, .error, .loading { padding:32px 12px; text-align:center; color:var(--secondary-text-color); }
         .error { color:var(--error-color); }
+        .auth-error { display:flex; align-items:flex-start; gap:14px; margin:0 0 20px; padding:16px; border:1px solid var(--error-color); border-radius:12px; background:color-mix(in srgb,var(--error-color) 9%,var(--card-background-color)); }
+        .auth-icon { flex:0 0 28px; width:28px; height:28px; color:var(--error-color); }
+        .auth-copy { flex:1; min-width:0; }
+        .auth-copy h2 { margin:0 0 5px; font-size:17px; font-weight:600; color:var(--primary-text-color); }
+        .auth-copy p { margin:0; line-height:1.5; color:var(--primary-text-color); }
+        .auth-action { display:inline-flex; align-items:center; justify-content:center; min-height:40px; margin:12px 0 0; padding:8px 14px; border-radius:8px; background:var(--primary-color); color:var(--text-primary-color,#fff); font-weight:500; text-decoration:none; }
+        .auth-action:hover { filter:brightness(1.08); }
         .more { display:flex; justify-content:center; padding:24px; }
         .backdrop { position:fixed; z-index:10; inset:0; background:#000d; display:grid; place-items:center; padding:20px; }
         .viewer { max-width:min(94vw,1400px); max-height:94vh; display:flex; flex-direction:column; align-items:center; gap:12px; }
@@ -193,7 +201,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
             <button class="primary" id="import" ${this._importing ? "disabled" : ""}>${this._importing ? this._text("importing") : this._text("import")}</button>
           </div>
         </header>
-        ${this._error ? `<div class="error" role="alert">${this._escape(this._error)}${this._reauthRequired ? ` <a href="/config/integrations">${this._text("openIntegrations")}</a>` : ""}</div>` : ""}
+        ${this._error && this._reauthRequired ? `<section class="auth-error" role="alert" aria-live="assertive"><svg class="auth-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2 1 21h22L12 2zm1 14h-2v-2h2v2zm0-4h-2V8h2v4z"/></svg><div class="auth-copy"><h2>${this._text("authTitle")}</h2><p>${this._escape(this._error)}</p><a class="auth-action" href="/config/integrations">${this._text("openIntegrations")}</a></div></section>` : this._error ? `<div class="error" role="alert">${this._escape(this._error)}</div>` : ""}
         ${this._libraryPath ? `<p class="library-path">${this._text("location")}: <code>${this._escape(this._libraryPath)}</code></p>` : ""}
         ${this._pickerUrl ? `<p class="import-status"><a href="${this._escape(this._pickerUrl)}" target="_blank" rel="noopener">${this._text("pickerLink")}</a></p>` : ""}
         ${this._notice ? `<p class="import-status" role="status">${this._escape(this._notice)}</p>` : ""}
