@@ -37,7 +37,11 @@ class GooglePhotosGalleryPanel extends HTMLElement {
   async _authenticatedImage(url) {
     if (this._imageUrls.has(url)) return this._imageUrls.get(url);
     if (this._imageRequests.has(url)) return this._imageRequests.get(url);
-    const request = this._hass.fetchWithAuth(url).then(async (response) => {
+    const request = this._hass.callWS({
+      type: "auth/sign_path",
+      path: url,
+      expires: 300,
+    }).then(({ path }) => fetch(path)).then(async (response) => {
       if (!response.ok) throw new Error(`Image request failed (${response.status})`);
       const objectUrl = URL.createObjectURL(await response.blob());
       this._imageUrls.set(url, objectUrl);
@@ -137,7 +141,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
         .count { color:var(--secondary-text-color); margin:0 0 12px; }
         .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; }
         .tile { display:block; overflow:hidden; padding:0; aspect-ratio:1; background:var(--secondary-background-color); }
-        .tile img { width:100%; height:100%; object-fit:cover; display:block; }
+        .tile img { width:100%; height:100%; object-fit:cover; display:block; font-size:0; color:transparent; }
         .empty, .error, .loading { padding:32px 12px; text-align:center; color:var(--secondary-text-color); }
         .error { color:var(--error-color); }
         .more { display:flex; justify-content:center; padding:24px; }
