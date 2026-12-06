@@ -114,7 +114,7 @@ async def async_setup_gallery(hass: HomeAssistant, entry: ConfigEntry) -> None:
         webcomponent_name="google-photos-gallery-panel",
         sidebar_title="Google Photos",
         sidebar_icon="mdi:image-multiple",
-        module_url=f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v=0.9.0",
+        module_url=f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v=0.9.1",
         config={},
         require_admin=False,
     )
