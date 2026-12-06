@@ -15,10 +15,10 @@ from pathlib import Path
 from typing import Any
 
 import aiohttp
-from homeassistant.components import persistent_notification
 from homeassistant.components.update import UpdateEntity, UpdateEntityFeature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from packaging.version import Version
@@ -32,6 +32,7 @@ API = f"https://api.github.com/repos/{REPO}"
 LIMIT = 8 * 1024 * 1024
 TARGET = Path(__file__).parent
 ASSET_NAME = f"{DOMAIN}.zip"
+RESTART_REQUIRED_ISSUE = "restart_required"
 
 
 async def async_setup_entry(
@@ -191,9 +192,13 @@ class ImporterUpdate(UpdateEntity):
                 ) from err
             self._attr_installed_version = latest
             self.async_write_ha_state()
-            persistent_notification.async_create(
+            ir.async_create_issue(
                 self.hass,
-                f"Restart Home Assistant to load {NAME} {latest}.",
-                title=NAME,
-                notification_id=f"{DOMAIN}_restart",
+                DOMAIN,
+                RESTART_REQUIRED_ISSUE,
+                is_fixable=False,
+                is_persistent=True,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=RESTART_REQUIRED_ISSUE,
+                translation_placeholders={"version": latest},
             )

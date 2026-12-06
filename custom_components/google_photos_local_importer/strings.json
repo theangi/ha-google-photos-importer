@@ -92,5 +92,11 @@
         "name": "Google Photos Local Importer"
       }
     }
+  },
+  "issues": {
+    "restart_required": {
+      "title": "Restart Home Assistant",
+      "description": "Google Photos Local Importer {version} has been installed. Restart Home Assistant to load the updated integration."
+    }
   }
 }

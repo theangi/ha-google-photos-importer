@@ -11,6 +11,7 @@ from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.google_photos_local_importer.const import (
@@ -48,6 +49,16 @@ async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) 
     legacy_file.write_bytes(b"existing library content")
     entry = _entry()
     entry.add_to_hass(hass)
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        "restart_required",
+        is_fixable=False,
+        is_persistent=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="restart_required",
+        translation_placeholders={"version": "0.1.5"},
+    )
     registry = er.async_get(hass)
     retired = (
         ("sensor", "last_import", "google_photos_last_import"),
@@ -78,6 +89,7 @@ async def test_entry_setup_exposes_only_importer_entities(hass, tmp_path: Path) 
         await hass.async_block_till_done()
 
     assert entry.state is ConfigEntryState.LOADED
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "restart_required") is None
     assert entry.options == DEFAULT_OPTIONS
     assert "google-photos" in hass.data[DATA_PANELS]
     for domain, _key, object_id in retired:
