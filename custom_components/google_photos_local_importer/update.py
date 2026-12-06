@@ -95,6 +95,11 @@ class ImporterUpdate(UpdateEntity):
     def __init__(self, entry: ImporterConfigEntry) -> None:
         self._attr_unique_id = f"{entry.entry_id}_integration_update"
         self._asset: tuple[str, int, str] | None = None
+        self._release_notes: str | None = None
+
+    async def async_release_notes(self) -> str | None:
+        """Return the complete changelog for the offered release."""
+        return self._release_notes
 
     async def _get(self, url: str, accept: str) -> bytes:
         session = async_get_clientsession(self.hass)
@@ -117,6 +122,8 @@ class ImporterUpdate(UpdateEntity):
         self._asset = None
         self._attr_latest_version = None
         self._attr_release_url = None
+        self._attr_release_summary = None
+        self._release_notes = None
         self._attr_available = False
         self._attr_installed_version = await self.hass.async_add_executor_job(
             disk_version, TARGET
@@ -140,6 +147,8 @@ class ImporterUpdate(UpdateEntity):
             latest = tag[1:]
             self._asset = (latest, asset["id"], asset["digest"])
             self._attr_latest_version = latest
+            self._release_notes = release.get("body") or None
+            self._attr_release_summary = self._release_notes
             self._attr_release_url = f"https://github.com/{REPO}/releases/tag/{tag}"
             self._attr_available = True
         except (
