@@ -234,6 +234,34 @@ async def test_gallery_paginates_without_repeating_items(
 
 
 @pytest.mark.asyncio
+async def test_gallery_returns_capture_order_across_pages(
+    hass, hass_client, tmp_path: Path
+) -> None:
+    """The HTTP gallery keeps generated capture timestamps newest first."""
+    root = tmp_path / "photo-frame" / "assets"
+    root.mkdir(parents=True)
+    names = [
+        "20240201T120000_00000001.jpg",
+        "20250301T120000_00000002.jpg",
+        "20240101T120000_00000003.jpg",
+    ]
+    for name in names:
+        (root / name).write_bytes(b"not decoded because timestamp is in filename")
+    entry, _ = await _load_importer(hass, tmp_path)
+    client = await hass_client()
+    try:
+        page = await _gallery(client)
+
+        assert [item["name"] for item in page["items"]] == [
+            "20250301T120000_00000002.jpg",
+            "20240201T120000_00000001.jpg",
+            "20240101T120000_00000003.jpg",
+        ]
+    finally:
+        await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 async def test_delete_rejects_traversal_and_active_import(
     hass, hass_client, tmp_path: Path
 ) -> None:

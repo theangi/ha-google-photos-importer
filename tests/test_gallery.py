@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,11 +35,56 @@ def test_list_photos_only_returns_images_from_managed_folder(tmp_path: Path) -> 
     items, total = _list_photos(tmp_path / "photo-frame")
 
     assert total == 3
-    assert [item.name for item in items] == [
+    assert {item.name for item in items} == {
         "managed.jpg",
         "2026-02.jpg",
         "2025-01.png",
+    }
+
+
+def test_list_photos_sorts_generated_capture_names_newest_first(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    photos = root / "photos"
+    photos.mkdir(parents=True)
+    older = photos / "20240201T120000_00000001.jpg"
+    newer = photos / "20250301T120000_00000002.jpg"
+    misleading_name = photos / "20240101T120000_00000003.jpg"
+    for path in (older, newer, misleading_name):
+        path.write_bytes(b"not decoded because the filename contains capture time")
+
+    items, _ = _list_photos(root)
+
+    assert [item.name for item in items] == [
+        newer.name,
+        older.name,
+        misleading_name.name,
     ]
+
+
+def test_list_photos_sorts_legacy_names_by_exif_then_file_time(tmp_path: Path) -> None:
+    from PIL import Image
+
+    root = tmp_path / "library"
+    photos = root / "photos"
+    photos.mkdir(parents=True)
+
+    def make_photo(name: str, captured: str, modified: float) -> Path:
+        path = photos / name
+        exif = Image.Exif()
+        exif[36867] = captured
+        Image.new("RGB", (2, 2)).save(path, exif=exif)
+        os.utime(path, (modified, modified))
+        return path
+
+    older = make_photo("holiday-older.jpg", "2024:06:01 10:00:00", 1_800_000_000)
+    newer = make_photo("holiday-newer.jpg", "2025:06:01 10:00:00", 1_700_000_000)
+    fallback = photos / "legacy-without-exif.jpg"
+    Image.new("RGB", (2, 2)).save(fallback)
+    os.utime(fallback, (1_720_000_000, 1_720_000_000))
+
+    items, _ = _list_photos(root)
+
+    assert [item.name for item in items] == [newer.name, fallback.name, older.name]
 
 
 def test_list_photos_ignores_missing_or_symlinked_output_folder(tmp_path: Path) -> None:

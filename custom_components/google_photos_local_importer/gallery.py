@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
+from contextlib import suppress
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
@@ -11,6 +14,7 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from PIL import Image, UnidentifiedImageError
 
 from .const import (
     DOMAIN,
@@ -25,6 +29,8 @@ from .runtime import ImporterRuntime
 _IMAGE_EXTENSIONS = frozenset(
     {".avif", ".bmp", ".gif", ".jpeg", ".jpg", ".png", ".webp"}
 )
+_CAPTURE_FILENAME = re.compile(r"^(\d{8}T\d{6})_")
+_EXIF_CAPTURE_TAGS = (36867, 36868, 306)
 
 
 class GalleryView(HomeAssistantView):
@@ -136,8 +142,66 @@ def _list_photos(root: Path) -> tuple[list[Path], int]:
             continue
         seen.add(identity)
         paths.append(path)
-    paths.sort(key=lambda path: path.name.casefold(), reverse=True)
+    paths.sort(key=_photo_sort_key, reverse=True)
     return paths, len(paths)
+
+
+def _photo_sort_key(path: Path) -> tuple[float, str, str]:
+    """Sort by capture time, newest first, with stable filename tie breaks."""
+    timestamp = _capture_timestamp(path)
+    return timestamp, path.name.casefold(), path.as_posix().casefold()
+
+
+def _capture_timestamp(path: Path) -> float:
+    """Use the generated capture-time filename, then EXIF, then mtime."""
+    if match := _CAPTURE_FILENAME.match(path.name):
+        try:
+            return datetime.strptime(match.group(1), "%Y%m%dT%H%M%S").timestamp()
+        except ValueError:
+            pass
+    try:
+        with Image.open(path) as image:
+            exif = image.getexif()
+            exif_ifd = exif.get_ifd(34665)
+            raw = next(
+                (
+                    exif[tag] if tag in exif else exif_ifd[tag]
+                    for tag in _EXIF_CAPTURE_TAGS
+                    if tag in exif or tag in exif_ifd
+                ),
+                None,
+            )
+            if isinstance(raw, bytes):
+                raw = raw.decode(errors="replace")
+            if isinstance(raw, str):
+                captured = datetime.strptime(raw.strip(), "%Y:%m:%d %H:%M:%S")
+                subsecond = exif.get(37521) or exif_ifd.get(37521)
+                if isinstance(subsecond, bytes):
+                    subsecond = subsecond.decode(errors="replace")
+                if isinstance(subsecond, str) and subsecond.isdigit():
+                    captured = captured.replace(
+                        microsecond=int(subsecond[:6].ljust(6, "0"))
+                    )
+                offset = (
+                    exif.get(36881)
+                    or exif.get(36880)
+                    or exif_ifd.get(36881)
+                    or exif_ifd.get(36880)
+                )
+                if isinstance(offset, bytes):
+                    offset = offset.decode(errors="replace")
+                if isinstance(offset, str):
+                    with suppress(ValueError):
+                        captured = datetime.fromisoformat(
+                            f"{captured.isoformat()}{offset.strip()}"
+                        )
+                return captured.timestamp()
+    except OSError, TypeError, ValueError, UnidentifiedImageError:
+        pass
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 def _validate_photo_relative_path(value: str) -> PurePosixPath:

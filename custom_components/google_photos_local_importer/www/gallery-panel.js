@@ -15,6 +15,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     this._importing = false;
     this._pickerUrl = "";
     this._notice = "";
+    this._reauthRequired = false;
   }
 
   set hass(hass) {
@@ -89,6 +90,9 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       subtitle: ["Your imported photos", "Le tue foto importate"],
       import: ["Import photos", "Importa foto"],
       importing: ["Opening Google Photos…", "Apertura di Google Photos…"],
+      importError: ["Could not start the import.", "Impossibile avviare l'importazione."],
+      authExpired: ["Google authorization has expired. Reconnect Google in Home Assistant, then try again.", "L'autorizzazione Google è scaduta. Ricollega Google in Home Assistant, poi riprova."],
+      openIntegrations: ["Open Integrations", "Apri Integrazioni"],
       location: ["Saved in", "Salvate in"],
       delete: ["Delete photo", "Elimina foto"],
       confirmDelete: ["Delete this photo from Home Assistant storage? This cannot be undone.", "Eliminare questa foto dalla memoria di Home Assistant? L'operazione non può essere annullata."],
@@ -189,7 +193,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
             <button class="primary" id="import" ${this._importing ? "disabled" : ""}>${this._importing ? this._text("importing") : this._text("import")}</button>
           </div>
         </header>
-        ${this._error ? `<div class="error" role="alert">${this._escape(this._error)}</div>` : ""}
+        ${this._error ? `<div class="error" role="alert">${this._escape(this._error)}${this._reauthRequired ? ` <a href="/config/integrations">${this._text("openIntegrations")}</a>` : ""}</div>` : ""}
         ${this._libraryPath ? `<p class="library-path">${this._text("location")}: <code>${this._escape(this._libraryPath)}</code></p>` : ""}
         ${this._pickerUrl ? `<p class="import-status"><a href="${this._escape(this._pickerUrl)}" target="_blank" rel="noopener">${this._text("pickerLink")}</a></p>` : ""}
         ${this._notice ? `<p class="import-status" role="status">${this._escape(this._notice)}</p>` : ""}
@@ -232,6 +236,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     this._importing = true;
     this._pickerUrl = "";
     this._error = "";
+    this._reauthRequired = false;
     this._notice = "";
     const popup = window.open("about:blank", "_blank");
     this._render();
@@ -247,11 +252,28 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       if (popup) popup.location.replace(pickerUrl);
     } catch (error) {
       popup?.close();
-      this._error = error?.message || this._text("error");
+      const message = this._errorMessage(error);
+      const status = this._hass?.states?.["sensor.google_photos_import_status"]?.state;
+      this._reauthRequired = status === "login_required"
+        || /authorization must be renewed|reconnect google|reauth/i.test(message);
+      this._error = this._reauthRequired
+        ? this._text("authExpired")
+        : `${this._text("importError")} ${message}`.trim();
     } finally {
       this._importing = false;
       this._render();
     }
+  }
+
+  _errorMessage(error) {
+    if (typeof error === "string") return error;
+    const candidates = [
+      error?.message,
+      error?.body?.message,
+      error?.response?.data?.message,
+      error?.detail,
+    ];
+    return candidates.find((candidate) => typeof candidate === "string") || "";
   }
 
   async _deletePhoto(path) {
