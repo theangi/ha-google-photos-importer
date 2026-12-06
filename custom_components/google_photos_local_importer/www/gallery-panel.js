@@ -57,7 +57,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     try {
       const page = await this._hass.callApi(
         "GET",
-        `/api/google_photos_local_importer/gallery?offset=${this._offset}`,
+        `google_photos_local_importer/gallery?offset=${this._offset}`,
       );
       this._items = [...this._items, ...page.items];
       this._offset += page.items.length;
