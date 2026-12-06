@@ -9,6 +9,8 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     this._error = "";
     this._selected = -1;
     this._loaded = false;
+    this._imageUrls = new Map();
+    this._imageRequests = new Map();
   }
 
   set hass(hass) {
@@ -24,6 +26,52 @@ class GooglePhotosGalleryPanel extends HTMLElement {
   connectedCallback() {
     this._render();
     if (this._hass && !this._loaded) this._load();
+  }
+
+  disconnectedCallback() {
+    for (const url of this._imageUrls.values()) URL.revokeObjectURL(url);
+    this._imageUrls.clear();
+    this._imageRequests.clear();
+  }
+
+  async _authenticatedImage(url) {
+    if (this._imageUrls.has(url)) return this._imageUrls.get(url);
+    if (this._imageRequests.has(url)) return this._imageRequests.get(url);
+    const request = this._hass.fetchWithAuth(url).then(async (response) => {
+      if (!response.ok) throw new Error(`Image request failed (${response.status})`);
+      const objectUrl = URL.createObjectURL(await response.blob());
+      this._imageUrls.set(url, objectUrl);
+      return objectUrl;
+    }).finally(() => this._imageRequests.delete(url));
+    this._imageRequests.set(url, request);
+    return request;
+  }
+
+  _loadImage(image) {
+    if (!image || image.dataset.loaded || image.dataset.loading) return;
+    image.dataset.loading = "true";
+    this._authenticatedImage(image.dataset.authSrc).then((url) => {
+      image.src = url;
+      image.dataset.loaded = "true";
+    }).catch(() => {
+      image.alt = `${image.alt} (image unavailable)`;
+    }).finally(() => { delete image.dataset.loading; });
+  }
+
+  _observeImages() {
+    const images = this.shadowRoot.querySelectorAll("img[data-auth-src]");
+    if ("IntersectionObserver" in window) {
+      this._imageObserver?.disconnect();
+      this._imageObserver = new IntersectionObserver((entries) => {
+        entries.filter((entry) => entry.isIntersecting).forEach((entry) => {
+          this._imageObserver.unobserve(entry.target);
+          this._loadImage(entry.target);
+        });
+      });
+      images.forEach((image) => this._imageObserver.observe(image));
+    } else {
+      images.forEach((image) => this._loadImage(image));
+    }
   }
 
   _text(key) {
@@ -118,11 +166,11 @@ class GooglePhotosGalleryPanel extends HTMLElement {
         </header>
         ${this._error ? `<div class="error" role="alert">${this._escape(this._error)}</div>` : ""}
         <p class="count">${this._total} ${this._text("count")}</p>
-        ${this._items.length ? `<section class="grid" aria-label="${this._text("subtitle")}">${this._items.map((item, index) => `<button class="tile" data-index="${index}" aria-label="${this._escape(item.name)}"><img src="${this._escape(item.url)}" alt="${this._escape(item.name)}" loading="lazy"></button>`).join("")}</section>` : this._loading ? `<div class="loading">${this._text("loading")}</div>` : `<div class="empty">${this._text("empty")}</div>`}
+        ${this._items.length ? `<section class="grid" aria-label="${this._text("subtitle")}">${this._items.map((item, index) => `<button class="tile" data-index="${index}" aria-label="${this._escape(item.name)}"><img data-auth-src="${this._escape(item.url)}" alt="${this._escape(item.name)}" loading="lazy"></button>`).join("")}</section>` : this._loading ? `<div class="loading">${this._text("loading")}</div>` : `<div class="empty">${this._text("empty")}</div>`}
         ${this._loading && this._items.length ? `<div class="loading">${this._text("loading")}</div>` : ""}
         ${this._items.length < this._total ? `<div class="more"><button id="more" class="secondary" ${this._loading ? "disabled" : ""}>${this._text("more")}</button></div>` : ""}
       </main>
-      ${selected ? `<div class="backdrop" id="backdrop"><div class="viewer" role="dialog" aria-modal="true"><img src="${this._escape(selected.url)}" alt="${this._escape(selected.name)}"><div class="viewer-bar"><button id="previous" aria-label="${this._text("previous")}">‹</button><span>${this._escape(selected.name)}</span><button id="next" aria-label="${this._text("next")}">›</button><button id="close">${this._text("close")}</button></div></div></div>` : ""}
+      ${selected ? `<div class="backdrop" id="backdrop"><div class="viewer" role="dialog" aria-modal="true"><img data-auth-src="${this._escape(selected.url)}" alt="${this._escape(selected.name)}"><div class="viewer-bar"><button id="previous" aria-label="${this._text("previous")}">‹</button><span>${this._escape(selected.name)}</span><button id="next" aria-label="${this._text("next")}">›</button><button id="close">${this._text("close")}</button></div></div></div>` : ""}
     `;
     this.shadowRoot.getElementById("refresh")?.addEventListener("click", () => this._load(true));
     this.shadowRoot.getElementById("more")?.addEventListener("click", () => this._load());
@@ -137,6 +185,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     });
     this.shadowRoot.getElementById("previous")?.addEventListener("click", () => this._move(-1));
     this.shadowRoot.getElementById("next")?.addEventListener("click", () => this._move(1));
+    this._observeImages();
     this._keyHandler = (event) => {
       if (this._selected < 0) return;
       if (event.key === "Escape") this._close();

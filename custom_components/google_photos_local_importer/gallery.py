@@ -69,21 +69,40 @@ class GalleryView(HomeAssistantView):
 
 
 def _list_photos(root: Path) -> tuple[list[Path], int]:
-    """Collect only regular image files from the managed visible photos folder."""
-    folder = root / "photos"
-    if not folder.is_dir() or folder.is_symlink():
+    """Collect unique image files throughout the configured library."""
+    if not root.is_dir() or root.is_symlink():
         return [], 0
-    paths = sorted(
-        (
-            path
-            for path in folder.iterdir()
-            if path.suffix.lower() in _IMAGE_EXTENSIONS
-            and path.is_file()
-            and _safe_photo_target(path, folder)
+    paths: list[Path] = []
+    seen: set[tuple[int, int]] = set()
+    # Legacy releases kept originals in assets/ and linked them into views/;
+    # prefer the friendly view name, then the current photos/ output path.
+    priority = {"views": 0, "photos": 1, "assets": 2}
+    candidates = sorted(
+        root.rglob("*"),
+        key=lambda path: (
+            priority.get(path.relative_to(root).parts[0], 3),
+            path.name.casefold(),
         ),
-        key=lambda path: path.name.casefold(),
-        reverse=True,
+        reverse=False,
     )
+    for path in candidates:
+        relative = path.relative_to(root)
+        if any(part.startswith(".") for part in relative.parts):
+            continue
+        if path.suffix.lower() not in _IMAGE_EXTENSIONS or not path.is_file():
+            continue
+        if not _safe_photo_target(path, root):
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        identity = (stat.st_dev, stat.st_ino)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        paths.append(path)
+    paths.sort(key=lambda path: path.name.casefold(), reverse=True)
     return paths, len(paths)
 
 
@@ -95,7 +114,7 @@ def _media_url(hass: HomeAssistant, root: Path, image: Path) -> str:
         raise ValueError("Gallery image escaped the configured photo folder")
     for media_name, media_dir in hass.config.media_dirs.items():
         base = Path(media_dir).resolve()
-        lexical_image = root / "photos" / image.name
+        lexical_image = image
         if lexical_image.is_relative_to(base):
             relative = lexical_image.relative_to(base).as_posix()
             encoded = "/".join(quote(part, safe="") for part in relative.split("/"))
@@ -114,7 +133,7 @@ async def async_setup_gallery(hass: HomeAssistant, entry: ConfigEntry) -> None:
         webcomponent_name="google-photos-gallery-panel",
         sidebar_title="Google Photos",
         sidebar_icon="mdi:image-multiple",
-        module_url=f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v=0.9.1",
+        module_url=f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v=0.9.2",
         config={},
         require_admin=False,
     )
@@ -123,8 +142,8 @@ async def async_setup_gallery(hass: HomeAssistant, entry: ConfigEntry) -> None:
 def _safe_photo_target(path: Path, folder: Path) -> bool:
     """Accept regular images and managed links that stay inside the library."""
     try:
-        return path.resolve(strict=True).is_relative_to(folder.parent.resolve())
-    except OSError, RuntimeError:
+        return path.resolve(strict=True).is_relative_to(folder.resolve())
+    except OSError, RuntimeError, ValueError:
         return False
 
 
