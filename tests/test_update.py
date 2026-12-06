@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
 
 import pytest
+from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.google_photos_local_importer import update
@@ -72,7 +73,6 @@ async def test_release_offered_and_installed(hass, tmp_path: Path) -> None:
             entity, "_get", AsyncMock(side_effect=[metadata, metadata, archive])
         ),
         patch.object(entity, "async_write_ha_state"),
-        patch.object(update.persistent_notification, "async_create") as notify,
     ):
         await entity.async_update()
         assert entity.available
@@ -84,7 +84,14 @@ async def test_release_offered_and_installed(hass, tmp_path: Path) -> None:
         await entity.async_install("0.1.5", False)
         assert entity.state == "off"
         assert update.disk_version(target) == "0.1.5"
-        notify.assert_called_once()
+        issue = ir.async_get(hass).async_get_issue(
+            DOMAIN, update.RESTART_REQUIRED_ISSUE
+        )
+        assert issue is not None
+        assert issue.translation_key == "restart_required"
+        assert issue.translation_placeholders == {"version": "0.1.5"}
+        assert issue.severity is ir.IssueSeverity.WARNING
+        assert issue.is_persistent
 
 
 def test_invalid_release_preserves_installed_version(tmp_path: Path) -> None:

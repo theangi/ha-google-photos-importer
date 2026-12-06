@@ -7,11 +7,13 @@ from typing import Any
 
 import voluptuous as vol
 from aiohttp import ClientSession
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import (
     OAuth2Session,
@@ -130,6 +132,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ImporterConfigEntry) -> 
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _remove_retired_entities(hass, entry)
+    ir.async_delete_issue(hass, DOMAIN, "restart_required")
+    persistent_notification.async_dismiss(hass, f"{DOMAIN}_restart")
     runtime._notify()
     return True
 
