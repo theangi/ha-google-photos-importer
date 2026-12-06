@@ -1070,7 +1070,7 @@ wheels = [
 
 [[package]]
 name = "ha-google-photos-local-importer"
-version = "0.9.5"
+version = "0.9.6"
 source = { virtual = "." }
 
 [package.optional-dependencies]
