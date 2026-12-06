@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from urllib.parse import quote
 
@@ -133,10 +134,17 @@ async def async_setup_gallery(hass: HomeAssistant, entry: ConfigEntry) -> None:
         webcomponent_name="google-photos-gallery-panel",
         sidebar_title="Google Photos",
         sidebar_icon="mdi:image-multiple",
-        module_url=f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v=0.9.2",
+        module_url=_gallery_module_url(),
         config={},
         require_admin=False,
     )
+
+
+def _gallery_module_url() -> str:
+    """Use the integration version to invalidate cached panel JavaScript."""
+    manifest = json.loads((Path(__file__).parent / "manifest.json").read_text())
+    version = manifest["version"]
+    return f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v={version}"
 
 
 def _safe_photo_target(path: Path, folder: Path) -> bool:

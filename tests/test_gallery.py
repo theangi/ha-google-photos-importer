@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from custom_components.google_photos_local_importer.gallery import (
+    _gallery_module_url,
     _list_photos,
     _media_url,
 )
@@ -99,3 +100,21 @@ def test_media_url_rejects_symlink_escaping_library(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="escaped"):
         _media_url(hass, root, image)
+
+
+def test_gallery_module_url_uses_manifest_version() -> None:
+    import json
+
+    from custom_components.google_photos_local_importer.const import (
+        DOMAIN,
+        GALLERY_STATIC_PATH,
+    )
+
+    manifest = (
+        Path(__file__).parents[1] / "custom_components" / DOMAIN / "manifest.json"
+    )
+    version = json.loads(manifest.read_text())["version"]
+
+    assert _gallery_module_url() == (
+        f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v={version}"
+    )
