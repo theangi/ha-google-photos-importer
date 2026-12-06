@@ -23,6 +23,10 @@ from .importer import ImportManager
 from .models import ImportAlreadyRunningError
 from .storage import MediaStorage
 
+_IMAGE_EXTENSIONS = frozenset(
+    {".avif", ".bmp", ".gif", ".jpeg", ".jpg", ".png", ".webp"}
+)
+
 
 class ImporterRuntime:
     """Own the import task, its local index, and status listeners."""
@@ -146,21 +150,22 @@ class ImporterRuntime:
             ),
             None,
         )
-        paths_to_remove = {target}
+        paths_to_remove = await self.hass.async_add_executor_job(
+            _find_photo_aliases, self.storage.root, target
+        )
+        paths_to_remove.add(target)
         if asset is not None:
             paths_to_remove.add(self.storage.photo_view_path(asset))
-            for path in paths_to_remove:
-                await self.hass.async_add_executor_job(
-                    _remove_gallery_file, path, self.storage.root
-                )
+            paths_to_remove.discard(asset.local_path)
+        for path in paths_to_remove:
+            await self.hass.async_add_executor_job(
+                _remove_gallery_file, path, self.storage.root
+            )
+        if asset is not None:
             local_path = await self.database.async_delete_asset(asset.asset_id)
             if local_path is None:
                 raise RuntimeError("Photo index changed while deleting")
             await self.storage.async_discard(local_path)
-        else:
-            await self.hass.async_add_executor_job(
-                _remove_gallery_file, target, self.storage.root
-            )
         await self.async_refresh_stats()
         return True
 
@@ -187,8 +192,33 @@ def _same_file(left: Path, right: Path) -> bool:
         return False
 
 
+def _find_photo_aliases(root: Path, target: Path) -> set[Path]:
+    """Find every visible or managed image path sharing the selected file."""
+    try:
+        target_stat = target.stat()
+    except OSError:
+        return set()
+    identity = (target_stat.st_dev, target_stat.st_ino)
+    aliases: set[Path] = set()
+    for path in root.rglob("*"):
+        if path.suffix.lower() not in _IMAGE_EXTENSIONS or not path.is_file():
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if (stat.st_dev, stat.st_ino) == identity:
+            aliases.add(path)
+    return aliases
+
+
 def _remove_gallery_file(path: Path, root: Path) -> None:
     """Unlink a gallery image without following a symlink outside the library."""
+    if path.is_symlink():
+        resolved = path.resolve(strict=False)
+        if resolved.is_relative_to(root.resolve()):
+            path.unlink(missing_ok=True)
+        return
     try:
         resolved = path.resolve(strict=True)
     except OSError, RuntimeError, ValueError:
