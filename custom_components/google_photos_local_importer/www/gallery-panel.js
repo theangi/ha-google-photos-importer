@@ -11,6 +11,10 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     this._loaded = false;
     this._imageUrls = new Map();
     this._imageRequests = new Map();
+    this._libraryPath = "";
+    this._importing = false;
+    this._pickerUrl = "";
+    this._notice = "";
   }
 
   set hass(hass) {
@@ -84,6 +88,12 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       title: ["Google Photos", "Google Photos"],
       subtitle: ["Your imported photos", "Le tue foto importate"],
       import: ["Import photos", "Importa foto"],
+      importing: ["Opening Google Photos…", "Apertura di Google Photos…"],
+      location: ["Saved in", "Salvate in"],
+      delete: ["Delete photo", "Elimina foto"],
+      confirmDelete: ["Delete this photo from Home Assistant storage? This cannot be undone.", "Eliminare questa foto dalla memoria di Home Assistant? L'operazione non può essere annullata."],
+      deleted: ["Photo deleted.", "Foto eliminata."],
+      pickerLink: ["Open Google Photos picker", "Apri il selettore di Google Photos"],
       refresh: ["Refresh", "Aggiorna"],
       count: ["photos", "foto"],
       empty: ["No photos imported yet.", "Non hai ancora importato foto."],
@@ -93,6 +103,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       previous: ["Previous photo", "Foto precedente"],
       next: ["Next photo", "Foto successiva"],
       error: ["Could not load photos. Try again.", "Impossibile caricare le foto. Riprova."],
+      deleteError: ["Could not delete the photo.", "Impossibile eliminare la foto."],
     };
     return strings[key][italian ? 1 : 0];
   }
@@ -114,6 +125,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       this._items = [...this._items, ...page.items];
       this._offset += page.items.length;
       this._total = page.total;
+      this._libraryPath = page.library_path || this._libraryPath;
       this._loaded = true;
     } catch (error) {
       this._error = `${this._text("error")} ${error?.message || ""}`;
@@ -139,9 +151,17 @@ class GooglePhotosGalleryPanel extends HTMLElement {
         .primary { background:var(--primary-color); color:var(--text-primary-color,#fff); }
         .secondary { background:var(--secondary-background-color); color:var(--primary-text-color); }
         .count { color:var(--secondary-text-color); margin:0 0 12px; }
+        .library-path { color:var(--secondary-text-color); margin:-4px 0 16px; overflow-wrap:anywhere; }
         .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; }
-        .tile { display:block; overflow:hidden; padding:0; aspect-ratio:1; background:var(--secondary-background-color); }
+        .tile { position:relative; overflow:hidden; aspect-ratio:1; background:var(--secondary-background-color); border-radius:8px; }
+        .photo { display:block; width:100%; height:100%; overflow:hidden; padding:0; border-radius:0; background:transparent; }
         .tile img { width:100%; height:100%; object-fit:cover; display:block; font-size:0; color:transparent; }
+        .delete { position:absolute; top:8px; right:8px; display:grid; place-items:center; width:40px; height:40px; padding:8px; border-radius:50%; color:white; background:#0009; opacity:0; transition:opacity .15s ease; }
+        .tile:hover .delete, .tile:focus-within .delete { opacity:1; }
+        .delete svg { width:22px; height:22px; fill:currentColor; }
+        @media(hover:none) { .delete { opacity:1; } }
+        .import-status { color:var(--secondary-text-color); margin:8px 0; }
+        .import-status a { color:var(--primary-color); }
         .empty, .error, .loading { padding:32px 12px; text-align:center; color:var(--secondary-text-color); }
         .error { color:var(--error-color); }
         .more { display:flex; justify-content:center; padding:24px; }
@@ -157,6 +177,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
           .grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
           .actions { display:flex; width:100%; gap:8px; }
           .actions button { flex:1; }
+          .delete { opacity:1; }
         }
       </style>
       <main class="page">
@@ -165,12 +186,15 @@ class GooglePhotosGalleryPanel extends HTMLElement {
           <div class="spacer"></div>
           <div class="actions">
             <button class="secondary" id="refresh">${this._text("refresh")}</button>
-            <button class="primary" id="import">${this._text("import")}</button>
+            <button class="primary" id="import" ${this._importing ? "disabled" : ""}>${this._importing ? this._text("importing") : this._text("import")}</button>
           </div>
         </header>
         ${this._error ? `<div class="error" role="alert">${this._escape(this._error)}</div>` : ""}
+        ${this._libraryPath ? `<p class="library-path">${this._text("location")}: <code>${this._escape(this._libraryPath)}</code></p>` : ""}
+        ${this._pickerUrl ? `<p class="import-status"><a href="${this._escape(this._pickerUrl)}" target="_blank" rel="noopener">${this._text("pickerLink")}</a></p>` : ""}
+        ${this._notice ? `<p class="import-status" role="status">${this._escape(this._notice)}</p>` : ""}
         <p class="count">${this._total} ${this._text("count")}</p>
-        ${this._items.length ? `<section class="grid" aria-label="${this._text("subtitle")}">${this._items.map((item, index) => `<button class="tile" data-index="${index}" aria-label="${this._escape(item.name)}"><img data-auth-src="${this._escape(item.url)}" alt="${this._escape(item.name)}" loading="lazy"></button>`).join("")}</section>` : this._loading ? `<div class="loading">${this._text("loading")}</div>` : `<div class="empty">${this._text("empty")}</div>`}
+        ${this._items.length ? `<section class="grid" aria-label="${this._text("subtitle")}">${this._items.map((item, index) => `<div class="tile"><button class="photo" data-index="${index}" aria-label="${this._escape(item.name)}"><img data-auth-src="${this._escape(item.url)}" alt="${this._escape(item.name)}" loading="lazy"></button>${this._hass?.user?.is_admin ? `<button class="delete" data-path="${this._escape(item.path)}" aria-label="${this._text("delete")}" title="${this._text("delete")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z"/></svg></button>` : ""}</div>`).join("")}</section>` : this._loading ? `<div class="loading">${this._text("loading")}</div>` : `<div class="empty">${this._text("empty")}</div>`}
         ${this._loading && this._items.length ? `<div class="loading">${this._text("loading")}</div>` : ""}
         ${this._items.length < this._total ? `<div class="more"><button id="more" class="secondary" ${this._loading ? "disabled" : ""}>${this._text("more")}</button></div>` : ""}
       </main>
@@ -179,9 +203,13 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     this.shadowRoot.getElementById("refresh")?.addEventListener("click", () => this._load(true));
     this.shadowRoot.getElementById("more")?.addEventListener("click", () => this._load());
     this.shadowRoot.getElementById("import")?.addEventListener("click", () => this._import());
-    this.shadowRoot.querySelectorAll(".tile").forEach((tile) => tile.addEventListener("click", () => {
-      this._selected = Number(tile.dataset.index);
+    this.shadowRoot.querySelectorAll(".photo").forEach((photo) => photo.addEventListener("click", () => {
+      this._selected = Number(photo.dataset.index);
       this._render();
+    }));
+    this.shadowRoot.querySelectorAll(".delete").forEach((button) => button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this._deletePhoto(button.dataset.path);
     }));
     this.shadowRoot.getElementById("close")?.addEventListener("click", () => this._close());
     this.shadowRoot.getElementById("backdrop")?.addEventListener("click", (event) => {
@@ -200,12 +228,49 @@ class GooglePhotosGalleryPanel extends HTMLElement {
   }
 
   async _import() {
+    if (this._importing) return;
+    this._importing = true;
+    this._pickerUrl = "";
+    this._error = "";
+    this._notice = "";
+    const popup = window.open("about:blank", "_blank");
+    this._render();
     try {
-      await this._hass.callService("button", "press", {
-        entity_id: "button.google_photos_import",
-      });
+      const result = await this._hass.callApi(
+        "POST",
+        "services/google_photos_local_importer/start_import?return_response",
+        {},
+      );
+      const pickerUrl = result?.service_response?.picker_uri;
+      if (!pickerUrl) throw new Error("Google Photos did not return a picker link");
+      this._pickerUrl = pickerUrl;
+      if (popup) popup.location.replace(pickerUrl);
     } catch (error) {
+      popup?.close();
       this._error = error?.message || this._text("error");
+    } finally {
+      this._importing = false;
+      this._render();
+    }
+  }
+
+  async _deletePhoto(path) {
+    if (!path || !window.confirm(this._text("confirmDelete"))) return;
+    this._error = "";
+    this._notice = "";
+    try {
+      await this._hass.callApi(
+        "DELETE",
+        "google_photos_local_importer/gallery",
+        { path },
+      );
+      this._items = this._items.filter((item) => item.path !== path);
+      this._offset = Math.max(0, this._offset - 1);
+      this._total = Math.max(0, this._total - 1);
+      this._notice = this._text("deleted");
+      this._render();
+    } catch (error) {
+      this._error = `${this._text("deleteError")} ${error?.message || ""}`;
       this._render();
     }
   }

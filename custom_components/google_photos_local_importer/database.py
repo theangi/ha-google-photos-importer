@@ -279,6 +279,26 @@ class LibraryDatabase:
         """Return all indexed local media."""
         return await self._async_call(self._all_assets)
 
+    async def async_delete_asset(self, asset_id: int) -> Path | None:
+        """Remove one indexed asset and its Google media associations."""
+        return await self._async_call(self._delete_asset, asset_id)
+
+    def _delete_asset(self, asset_id: int) -> Path | None:
+        connection = self._require_connection()
+        row = connection.execute(
+            "SELECT local_path FROM assets WHERE id = ?", (asset_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            connection.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
+            connection.execute("COMMIT")
+        except Exception:
+            connection.execute("ROLLBACK")
+            raise
+        return Path(row["local_path"])
+
     def _all_assets(self) -> list[AssetRecord]:
         rows = self._require_connection().execute("SELECT * FROM assets ORDER BY id")
         return [_asset_from_row(row) for row in rows]

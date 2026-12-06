@@ -314,6 +314,12 @@ class MediaStorage:
             tuple(assets if previous_assets is None else previous_assets),
         )
 
+    def photo_view_path(self, asset: AssetRecord) -> Path:
+        """Return the managed output path for a photo asset."""
+        if asset.kind is not MediaKind.PHOTO:
+            raise StorageError("Only photos have a photo view path")
+        return self.views_dir / "photos" / _view_filename(asset)
+
     def _rebuild_view(
         self,
         relative_view: Path,

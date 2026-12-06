@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -14,9 +16,11 @@ from .const import (
     CONF_MEDIA_TYPES,
     DEFAULT_MEDIA_TYPES,
     DEFAULT_OPTIONS,
+    MediaKind,
 )
 from .database import LibraryDatabase
 from .importer import ImportManager
+from .models import ImportAlreadyRunningError
 from .storage import MediaStorage
 
 
@@ -104,6 +108,62 @@ class ImporterRuntime:
             await self.storage.async_discard(path)
         await self.async_refresh_stats()
 
+    async def async_delete_photo(self, relative_path: PurePosixPath) -> bool:
+        """Remove one selected photo from the output, index, and asset store."""
+        if self.importer.active:
+            raise ImportAlreadyRunningError(
+                "Wait for the current import to finish before deleting"
+            )
+        if (
+            relative_path.is_absolute()
+            or any(
+                part in {"", ".", ".."} or part.startswith(".")
+                for part in relative_path.parts
+            )
+            or relative_path.as_posix() != str(relative_path)
+        ):
+            raise ValueError("Invalid photo path")
+        target = self.storage.root.joinpath(*relative_path.parts)
+        try:
+            resolved = target.resolve(strict=True)
+        except OSError, RuntimeError, ValueError:
+            return False
+        if (
+            not resolved.is_relative_to(self.storage.root.resolve())
+            or not target.is_file()
+        ):
+            return False
+        assets = await self.database.async_all_assets()
+        asset = next(
+            (
+                item
+                for item in assets
+                if item.kind is MediaKind.PHOTO
+                and (
+                    self.storage.photo_view_path(item) == target
+                    or _same_file(target, item.local_path)
+                )
+            ),
+            None,
+        )
+        paths_to_remove = {target}
+        if asset is not None:
+            paths_to_remove.add(self.storage.photo_view_path(asset))
+            for path in paths_to_remove:
+                await self.hass.async_add_executor_job(
+                    _remove_gallery_file, path, self.storage.root
+                )
+            local_path = await self.database.async_delete_asset(asset.asset_id)
+            if local_path is None:
+                raise RuntimeError("Photo index changed while deleting")
+            await self.storage.async_discard(local_path)
+        else:
+            await self.hass.async_add_executor_job(
+                _remove_gallery_file, target, self.storage.root
+            )
+        await self.async_refresh_stats()
+        return True
+
     async def async_options_updated(self) -> None:
         """Apply importer settings that do not require a reload."""
         values: dict[str, Any] = {**DEFAULT_OPTIONS, **self.entry.options}
@@ -117,3 +177,22 @@ class ImporterRuntime:
     def _notify(self) -> None:
         for listener in self._listeners:
             listener()
+
+
+def _same_file(left: Path, right: Path) -> bool:
+    """Return whether two existing paths refer to the same local file."""
+    try:
+        return os.path.samefile(left, right)
+    except OSError:
+        return False
+
+
+def _remove_gallery_file(path: Path, root: Path) -> None:
+    """Unlink a gallery image without following a symlink outside the library."""
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError, RuntimeError, ValueError:
+        return
+    if not resolved.is_relative_to(root.resolve()) or not path.is_file():
+        raise ValueError("Photo path is outside the configured library")
+    path.unlink()

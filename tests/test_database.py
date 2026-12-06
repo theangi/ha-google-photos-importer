@@ -41,6 +41,25 @@ async def test_sha256_and_google_id_deduplication(database, tmp_path: Path) -> N
 
 
 @pytest.mark.asyncio
+async def test_delete_asset_removes_its_google_links(database, tmp_path: Path) -> None:
+    """Deleting a local photo also removes its index and Picker associations."""
+    asset_id, _ = await add_asset(
+        database,
+        tmp_path,
+        datetime(2026, 1, 2, tzinfo=UTC),
+        google_id="google-photo",
+        sha256="b" * 64,
+    )
+
+    local_path = await database.async_delete_asset(asset_id)
+
+    assert local_path == tmp_path / "assets" / f"{'b' * 64}.jpg"
+    assert await database.async_all_assets() == []
+    assert await database.async_asset_for_google_id("google-photo") is None
+    assert (await database.async_library_stats())["photos"] == 0
+
+
+@pytest.mark.asyncio
 async def test_import_state_is_resumable(database) -> None:
     """An unfinished Picker session survives a Home Assistant restart."""
     from custom_components.google_photos_local_importer.const import ImportState
