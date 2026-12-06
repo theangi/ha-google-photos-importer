@@ -50,6 +50,28 @@ def test_list_photos_ignores_missing_or_symlinked_output_folder(tmp_path: Path) 
     assert _list_photos(root) == ([], 0)
 
 
+def test_list_photos_recurses_and_deduplicates_hardlinks(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    assets = root / "assets"
+    views = root / "views"
+    photos = root / "photos"
+    assets.mkdir(parents=True)
+    views.mkdir()
+    photos.mkdir()
+    original = assets / "legacy.jpg"
+    original.write_bytes(b"legacy")
+    (views / "friendly-name.jpg").hardlink_to(original)
+    (photos / "new-photo.webp").write_bytes(b"new")
+    internal = root / ".google_photos_local_importer" / "assets"
+    internal.mkdir(parents=True)
+    (internal / "internal.jpg").write_bytes(b"internal")
+
+    items, total = _list_photos(root)
+
+    assert total == 2
+    assert {item.name for item in items} == {"friendly-name.jpg", "new-photo.webp"}
+
+
 def test_media_url_stays_inside_configured_media_directory(tmp_path: Path) -> None:
     media = tmp_path / "media"
     root = media / "photo-frame"
