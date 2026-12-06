@@ -1,9 +1,9 @@
-"""Read-only gallery for photos in the configured importer folder."""
+"""Gallery for photos in the configured importer folder."""
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 from aiohttp import web
@@ -19,6 +19,7 @@ from .const import (
     GALLERY_PANEL_PATH,
     GALLERY_STATIC_PATH,
 )
+from .models import ImportAlreadyRunningError
 from .runtime import ImporterRuntime
 
 _IMAGE_EXTENSIONS = frozenset(
@@ -27,7 +28,7 @@ _IMAGE_EXTENSIONS = frozenset(
 
 
 class GalleryView(HomeAssistantView):
-    """List visible photo files without exposing filesystem paths."""
+    """List and delete managed photos without exposing absolute paths."""
 
     requires_auth = True
     url = GALLERY_API_PATH
@@ -56,10 +57,12 @@ class GalleryView(HomeAssistantView):
                 "items": [
                     {
                         "name": path.name,
+                        "path": path.relative_to(root).as_posix(),
                         "url": _media_url(self._hass, root, path),
                     }
                     for path in page
                 ],
+                "library_path": str(root),
                 "total": total,
                 "offset": offset,
                 "next_offset": (
@@ -67,6 +70,36 @@ class GalleryView(HomeAssistantView):
                 ),
             }
         )
+
+    async def delete(self, request: web.Request) -> web.Response:
+        """Delete one indexed photo after checking the caller and target."""
+        user = request.get("hass_user")
+        if user is None or not user.is_admin:
+            raise web.HTTPForbidden()
+        try:
+            payload = await request.json()
+        except ValueError, web.HTTPBadRequest:
+            raise web.HTTPBadRequest(text="A photo path is required") from None
+        relative_path = payload.get("path") if isinstance(payload, dict) else None
+        if not isinstance(relative_path, str):
+            raise web.HTTPBadRequest(text="A photo path is required")
+        try:
+            safe_path = _validate_photo_relative_path(relative_path)
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        runtimes: dict[str, ImporterRuntime] = self._hass.data.get(DOMAIN, {})
+        if not runtimes:
+            raise web.HTTPServiceUnavailable(text="Photo importer is not loaded")
+        runtime = next(iter(runtimes.values()))
+        try:
+            deleted = await runtime.async_delete_photo(safe_path)
+        except ImportAlreadyRunningError as err:
+            raise web.HTTPConflict(text=str(err)) from err
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        if not deleted:
+            raise web.HTTPNotFound(text="Photo not found")
+        return self.json({"deleted": True})
 
 
 def _list_photos(root: Path) -> tuple[list[Path], int]:
@@ -105,6 +138,20 @@ def _list_photos(root: Path) -> tuple[list[Path], int]:
         paths.append(path)
     paths.sort(key=lambda path: path.name.casefold(), reverse=True)
     return paths, len(paths)
+
+
+def _validate_photo_relative_path(value: str) -> PurePosixPath:
+    """Accept only a visible image path within the configured library."""
+    path = PurePosixPath(value)
+    if (
+        path.is_absolute()
+        or path.as_posix() != value
+        or len(path.parts) < 2
+        or any(part in {"", ".", ".."} or part.startswith(".") for part in path.parts)
+        or Path(path.name).suffix.lower() not in _IMAGE_EXTENSIONS
+    ):
+        raise ValueError("Invalid photo path")
+    return path
 
 
 def _media_url(hass: HomeAssistant, root: Path, image: Path) -> str:

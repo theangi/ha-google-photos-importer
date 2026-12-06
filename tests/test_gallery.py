@@ -11,6 +11,7 @@ from custom_components.google_photos_local_importer.gallery import (
     _gallery_module_url,
     _list_photos,
     _media_url,
+    _validate_photo_relative_path,
 )
 
 
@@ -117,4 +118,32 @@ def test_gallery_module_url_uses_manifest_version() -> None:
 
     assert _gallery_module_url() == (
         f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v={version}"
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "../secret.jpg",
+        "/photos/a.jpg",
+        "photos/.x.jpg",
+        ".legacy/a.jpg",
+        "photos/../a.jpg",
+        "photos/sub/.hidden/a.jpg",
+    ],
+)
+def test_validate_photo_relative_path_rejects_unsafe_targets(value: str) -> None:
+    with pytest.raises(ValueError, match="Invalid photo path"):
+        _validate_photo_relative_path(value)
+
+
+def test_validate_photo_relative_path_accepts_managed_photo() -> None:
+    assert _validate_photo_relative_path("photos/example.jpg").as_posix() == (
+        "photos/example.jpg"
+    )
+
+
+def test_validate_photo_relative_path_accepts_nested_visible_image() -> None:
+    assert _validate_photo_relative_path("views/2026/example.jpg").as_posix() == (
+        "views/2026/example.jpg"
     )
