@@ -57,6 +57,7 @@ async def test_release_offered_and_installed(hass, tmp_path: Path) -> None:
     metadata = json.dumps(
         {
             "tag_name": "v0.1.5",
+            "body": "- Add a feature.\n- Fix a bug.",
             "assets": [
                 {"name": update.ASSET_NAME, "id": 17, "digest": digest(archive)}
             ],
@@ -77,6 +78,8 @@ async def test_release_offered_and_installed(hass, tmp_path: Path) -> None:
         assert entity.available
         assert entity.installed_version == "0.1.4"
         assert entity.latest_version == "0.1.5"
+        assert entity.release_summary == "- Add a feature.\n- Fix a bug."
+        assert await entity.async_release_notes() == "- Add a feature.\n- Fix a bug."
         assert entity.state == "on"
         await entity.async_install("0.1.5", False)
         assert entity.state == "off"
