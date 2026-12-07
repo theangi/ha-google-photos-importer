@@ -1,6 +1,6 @@
 # Privacy notice
 
-Last updated: December 5, 2026.
+Last updated: December 7, 2026.
 
 Google Photos Local Importer runs on the user's Home Assistant instance. The
 instance operator controls the integration, destination, credentials, and
@@ -43,11 +43,14 @@ including the Limited Use requirements.
 ## Retention and deletion
 
 The local media and index remain until the Home Assistant operator deletes
-them. Removing the integration does not automatically erase the configured
-folder. To delete the library, stop Home Assistant and remove the configured
-directory. The configured folder defaults to `/media/photo-frame/` on Home
-Assistant OS with its standard `local` media directory. Google access can also
-be revoked from the Google Account's third-party connections page.
+them. The gallery can delete an individual imported photo from Home Assistant
+storage after confirmation; this does not delete the original in Google Photos.
+To erase the full importer library, call the
+`google_photos_local_importer.delete_all_local_data` action with `confirm: DELETE`.
+Removing the integration alone does not erase the configured folder. The
+configured folder defaults to `/media/photo-frame/` on Home Assistant OS with
+its standard `local` media directory. Google access can also be revoked from
+the Google Account's third-party connections page.
 
 Changing the configured path leaves existing files at the old location. The
 integration warns that re-importing those items may create duplicate files;

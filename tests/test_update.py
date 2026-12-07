@@ -1,4 +1,4 @@
-"""Private release download and installation tests."""
+"""GitHub release download and installation tests."""
 
 from __future__ import annotations
 
@@ -28,7 +28,6 @@ def release_archive(version: str, *, extra_name: str | None = None) -> bytes:
             "__init__.py",
             "update.py",
             "config_flow.py",
-            "strings.json",
             "translations/en.json",
         ):
             archive.write(source / name, name)

@@ -1,4 +1,4 @@
-"""Offer tested releases from the public integration repository."""
+"""Offer verified GitHub releases for the integration."""
 
 import asyncio
 import ctypes
@@ -40,7 +40,7 @@ async def async_setup_entry(
     entry: ImporterConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Expose the private release update entity."""
+    """Expose the GitHub release update entity."""
     async_add_entities([ImporterUpdate(entry)], True)
 
 
@@ -78,7 +78,6 @@ def install_archive(data: bytes, digest: str, version: str, target: Path) -> Non
             "__init__.py",
             "update.py",
             "config_flow.py",
-            "strings.json",
             "translations/en.json",
         ):
             if not (staged / required).is_file():

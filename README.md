@@ -1,5 +1,7 @@
 # Google Photos Local Importer
 
+[![Open your Home Assistant instance and open this repository in the Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=theangi&repository=ha-google-photos-importer&category=integration)
+
 ![Landscape photo prints downloading from a cloud to a home server](docs/importer-cover.webp)
 
 A small Home Assistant integration for manually copying selected Google Photos
@@ -17,9 +19,9 @@ media into a local media directory. It uses Google's official
   resumes from the local index even if the Picker has expired.
 - Offers public GitHub releases through the Home Assistant update entity; no
   GitHub token is needed.
-- Adds a **Google Photos** page in the Home Assistant sidebar with a read-only,
-  responsive grid for photos in the configured library, full-size preview, and
-  a shortcut to start an import.
+- Adds a **Google Photos** page in the Home Assistant sidebar with a responsive
+  grid of locally stored photos, full-size preview, and controls to import or
+  delete local copies.
 - Does not synchronize the library, browse albums, create collections, build
   date-based views, or provide media history.
 
@@ -29,10 +31,13 @@ content-addressed source copies are stored in the hidden
 `.google_photos_local_importer/` folder inside it. The visible output folders
 are `photos/` and `videos/`.
 
-Open **Google Photos** in the Home Assistant sidebar to browse imported photos.
-The gallery reads only image files in the configured `photos/` folder, loads
-them in pages, and opens a full-size preview. It does not expose file deletion
-or folder management. The existing Home Assistant **Media** browser remains
+Open **Google Photos** in the Home Assistant sidebar to browse photos already
+stored on Home Assistant. The page shows the configured library path, loads
+photos in pages, and opens a full-size preview. Viewing the local gallery does
+not require Google access. Select **Import new photos** to open Google Photos
+Picker. Hover over a photo and select its delete icon to remove that imported
+copy from Home Assistant storage after confirming. This does not delete the
+original in Google Photos. The existing Home Assistant **Media** browser remains
 available for browsing the rest of the media directory.
 
 Changing the configured path leaves the old files in place. The options flow
@@ -49,10 +54,13 @@ URL shown by Home Assistant.
 
 ## Install and configure
 
-1. Install through HACS using this repository as a custom integration, or copy
+1. In Home Assistant 2026.11 or later, open the repository from the Marketplace
+   using the badge above and install it. On older versions, add this repository
+   to HACS as a custom integration, or copy
    `custom_components/google_photos_local_importer` into
    `/config/custom_components/`.
-2. Restart Home Assistant.
+2. For a Marketplace installation, continue directly to setup. For HACS or
+   manual installation, restart Home Assistant first.
 3. Add Google Photos Local Importer under **Settings → Devices & services**.
    Choose a Home Assistant media directory and folder. The form shows the
    default destination and checks that the selected location is writable.
@@ -64,8 +72,9 @@ URL shown by Home Assistant.
 5. Confirm the encrypted-storage requirement, then complete Google's consent
    flow. To change the destination or enable videos, open the integration's
    **Configure** screen.
-6. Press **Import from Google Photos**. Open the link in the Home Assistant
-   notification, select items in Google Photos Picker, and press **Done**.
+6. Open the **Google Photos** sidebar page and press **Import new photos**. Open
+   the link in the Home Assistant notification, select items in Google Photos
+   Picker, and press **Done**.
    You can close the Picker tab after Done. If selection is still open, the
    notification link returns to the same Picker session.
 
@@ -87,6 +96,13 @@ The OAuth scope is limited to
 `https://www.googleapis.com/auth/photospicker.mediaitems.readonly`. The Picker
 does not support whole-album selection or pre-filtering by media type. When
 videos are disabled, selected videos are skipped without being downloaded.
+
+To remove one imported photo, use its delete control in the gallery and confirm
+the prompt. To erase the entire importer library, call the
+`google_photos_local_importer.delete_all_local_data` action with `confirm: DELETE`.
+Both operations remove Home Assistant copies only; they do not delete media
+from Google Photos. Removing the integration alone leaves its configured
+storage folder in place.
 
 ## Encrypted storage and Google policy
 
