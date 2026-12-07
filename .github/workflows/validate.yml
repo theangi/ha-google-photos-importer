@@ -19,9 +19,11 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --extra dev --locked
-      - run: uv run ruff check custom_components tests
-      - run: uv run ruff format --check custom_components tests
+      - run: uv run ruff check custom_components tests scripts
+      - run: uv run ruff format --check custom_components tests scripts
       - run: uv run mypy custom_components/google_photos_local_importer
+      - name: Check that the setup privacy notice is publicly reachable
+        run: uv run python -m scripts.check_public_privacy_link
       - run: uv run pytest
       - run: node --test tests/gallery-panel.test.cjs
 
