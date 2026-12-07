@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from contextlib import suppress
 from datetime import datetime
@@ -14,6 +13,7 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.loader import async_get_loaded_integration
 from PIL import Image, UnidentifiedImageError
 
 from .const import (
@@ -32,9 +32,6 @@ _IMAGE_EXTENSIONS = frozenset(
 )
 _CAPTURE_FILENAME = re.compile(r"^(\d{8}T\d{6})_")
 _EXIF_CAPTURE_TAGS = (36867, 36868, 306)
-_INTEGRATION_VERSION = json.loads(
-    (Path(__file__).parent / "manifest.json").read_text()
-)["version"]
 
 
 class GalleryView(HomeAssistantView):
@@ -119,9 +116,12 @@ class GalleryVersionView(HomeAssistantView):
     url = GALLERY_VERSION_API_PATH
     name = f"api:{DOMAIN}:gallery_version"
 
+    def __init__(self, version: str) -> None:
+        self._version = version
+
     async def get(self, _request: web.Request) -> web.Response:
         """Return the imported version so open panels can detect new releases."""
-        return self.json({"version": _INTEGRATION_VERSION})
+        return self.json({"version": self._version})
 
 
 def _list_photos(root: Path) -> tuple[list[Path], int]:
@@ -261,15 +261,23 @@ async def async_setup_gallery(hass: HomeAssistant, entry: ConfigEntry) -> None:
         webcomponent_name="google-photos-gallery-panel",
         sidebar_title="Google Photos",
         sidebar_icon="mdi:image-multiple",
-        module_url=_gallery_module_url(),
+        module_url=_gallery_module_url(_integration_version(hass)),
         config={},
         require_admin=False,
     )
 
 
-def _gallery_module_url() -> str:
+def _gallery_module_url(version: str) -> str:
     """Use the integration version to invalidate cached panel JavaScript."""
-    return f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v={_INTEGRATION_VERSION}"
+    return f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v={version}"
+
+
+def _integration_version(hass: HomeAssistant) -> str:
+    """Read the already loaded manifest version without filesystem access."""
+    version = async_get_loaded_integration(hass, DOMAIN).version
+    if version is None:
+        raise RuntimeError("Google Photos importer manifest has no version")
+    return str(version)
 
 
 def _safe_photo_target(path: Path, folder: Path) -> bool:
@@ -297,4 +305,4 @@ async def async_setup_gallery_resources(hass: HomeAssistant) -> None:
         ]
     )
     hass.http.register_view(GalleryView(hass))
-    hass.http.register_view(GalleryVersionView())
+    hass.http.register_view(GalleryVersionView(_integration_version(hass)))

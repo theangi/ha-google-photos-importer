@@ -18,6 +18,7 @@ jobs:
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
         with:
           enable-cache: true
+      - run: uv python install 3.14.10
       - run: uv sync --extra dev --locked
       - run: uv run ruff check custom_components tests scripts
       - run: uv run ruff format --check custom_components tests scripts
@@ -35,6 +36,7 @@ jobs:
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
         with:
           enable-cache: true
+      - run: uv python install 3.14.10
       - run: uv lock --upgrade-package homeassistant --upgrade-package pytest-homeassistant-custom-component
       - run: uv sync --extra dev --locked
       - run: uv run pytest

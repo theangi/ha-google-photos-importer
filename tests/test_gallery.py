@@ -162,7 +162,7 @@ def test_gallery_module_url_uses_manifest_version() -> None:
     )
     version = json.loads(manifest.read_text())["version"]
 
-    assert _gallery_module_url() == (
+    assert _gallery_module_url(version) == (
         f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v={version}"
     )
 
