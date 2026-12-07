@@ -78,6 +78,7 @@ def install_archive(data: bytes, digest: str, version: str, target: Path) -> Non
             "__init__.py",
             "update.py",
             "config_flow.py",
+            "strings.json",
             "translations/en.json",
         ):
             if not (staged / required).is_file():

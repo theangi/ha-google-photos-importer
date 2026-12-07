@@ -28,6 +28,7 @@ def release_archive(version: str, *, extra_name: str | None = None) -> bytes:
             "__init__.py",
             "update.py",
             "config_flow.py",
+            "strings.json",
             "translations/en.json",
         ):
             archive.write(source / name, name)
