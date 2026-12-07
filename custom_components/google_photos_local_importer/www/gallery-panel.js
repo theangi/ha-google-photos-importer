@@ -1,3 +1,56 @@
+const UI_TRANSLATIONS = {
+  en: {
+    title: "Google Photos",
+    subtitle: "Your imported photos",
+    import: "Import new photos",
+    importing: "Opening Google Photos…",
+    importError: "Could not start the import.",
+    authTitle: "Reconnect Google Photos",
+    authExpired: "Your Google authorization has expired, so Home Assistant could not start the import. Reconnect your Google account in Home Assistant, then try again.",
+    openIntegrations: "Open Integrations",
+    location: "Saved in",
+    delete: "Delete photo",
+    confirmDelete: "Delete this photo from Home Assistant storage? This cannot be undone.",
+    deleted: "Photo deleted.",
+    pickerLink: "Open Google Photos picker",
+    refresh: "Refresh",
+    count: "photos",
+    empty: "No photos imported yet.",
+    loading: "Loading photos…",
+    more: "Load more",
+    close: "Close",
+    previous: "Previous photo",
+    next: "Next photo",
+    error: "Could not load photos. Try again.",
+    deleteError: "Could not delete the photo.",
+  },
+  it: {
+    title: "Google Photos",
+    subtitle: "Le tue foto importate",
+    import: "Importa nuove foto",
+    importing: "Apertura di Google Photos…",
+    importError: "Impossibile avviare l'importazione.",
+    authTitle: "Ricollega Google Photos",
+    authExpired: "L'autorizzazione Google è scaduta, quindi Home Assistant non ha potuto avviare l'importazione. Ricollega il tuo account Google in Home Assistant, poi riprova.",
+    openIntegrations: "Apri Integrazioni",
+    location: "Salvate in",
+    delete: "Elimina foto",
+    confirmDelete: "Eliminare questa foto dalla memoria di Home Assistant? L'operazione non può essere annullata.",
+    deleted: "Foto eliminata.",
+    pickerLink: "Apri il selettore di Google Photos",
+    refresh: "Aggiorna",
+    count: "foto",
+    empty: "Non hai ancora importato foto.",
+    loading: "Caricamento foto…",
+    more: "Carica altre",
+    close: "Chiudi",
+    previous: "Foto precedente",
+    next: "Foto successiva",
+    error: "Impossibile caricare le foto. Riprova.",
+    deleteError: "Impossibile eliminare la foto.",
+  },
+};
+
 class GooglePhotosGalleryPanel extends HTMLElement {
   constructor() {
     super();
@@ -84,33 +137,10 @@ class GooglePhotosGalleryPanel extends HTMLElement {
   }
 
   _text(key) {
-    const italian = (this._hass?.language || "").toLowerCase().startsWith("it");
-    const strings = {
-      title: ["Google Photos", "Google Photos"],
-      subtitle: ["Your imported photos", "Le tue foto importate"],
-      import: ["Import photos", "Importa foto"],
-      importing: ["Opening Google Photos…", "Apertura di Google Photos…"],
-      importError: ["Could not start the import.", "Impossibile avviare l'importazione."],
-      authTitle: ["Reconnect Google Photos", "Ricollega Google Photos"],
-      authExpired: ["Your Google authorization has expired, so Home Assistant could not start the import. Reconnect your Google account in Home Assistant, then try again.", "L'autorizzazione Google è scaduta, quindi Home Assistant non ha potuto avviare l'importazione. Ricollega il tuo account Google in Home Assistant, poi riprova."],
-      openIntegrations: ["Open Integrations", "Apri Integrazioni"],
-      location: ["Saved in", "Salvate in"],
-      delete: ["Delete photo", "Elimina foto"],
-      confirmDelete: ["Delete this photo from Home Assistant storage? This cannot be undone.", "Eliminare questa foto dalla memoria di Home Assistant? L'operazione non può essere annullata."],
-      deleted: ["Photo deleted.", "Foto eliminata."],
-      pickerLink: ["Open Google Photos picker", "Apri il selettore di Google Photos"],
-      refresh: ["Refresh", "Aggiorna"],
-      count: ["photos", "foto"],
-      empty: ["No photos imported yet.", "Non hai ancora importato foto."],
-      loading: ["Loading photos…", "Caricamento foto…"],
-      more: ["Load more", "Carica altre"],
-      close: ["Close", "Chiudi"],
-      previous: ["Previous photo", "Foto precedente"],
-      next: ["Next photo", "Foto successiva"],
-      error: ["Could not load photos. Try again.", "Impossibile caricare le foto. Riprova."],
-      deleteError: ["Could not delete the photo.", "Impossibile eliminare la foto."],
-    };
-    return strings[key][italian ? 1 : 0];
+    const locale = (this._hass?.language || "en")
+      .toLowerCase()
+      .split(/[-_]/, 1)[0];
+    return UI_TRANSLATIONS[locale]?.[key] || UI_TRANSLATIONS.en[key] || key;
   }
 
   async _load(reset = false) {

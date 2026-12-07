@@ -54,6 +54,16 @@ test("Import reports expired Google authorization clearly", async () => {
   assert.equal(panel._reauthRequired, true);
 });
 
+test("Import button text is localized with English fallback", () => {
+  const panel = makePanel(async () => {}, "idle");
+
+  assert.equal(panel._text("import"), "Import new photos");
+  panel._hass.language = "it-IT";
+  assert.equal(panel._text("import"), "Importa nuove foto");
+  panel._hass.language = "fr-FR";
+  assert.equal(panel._text("import"), "Import new photos");
+});
+
 test("Authentication error renders a prominent recovery card", () => {
   const panel = makePanel(async () => {}, "login_required");
   panel._error = panel._text("authExpired");
