@@ -91,7 +91,7 @@ test("Authentication error renders a prominent recovery card", () => {
   panel._hass.language = "it";
   Panel.prototype._render.call(panel);
   assert.match(panel.shadowRoot.innerHTML, /Ricollega Google Photos/);
-  assert.match(panel.shadowRoot.innerHTML, /Apri Integrazioni/);
+  assert.match(panel.shadowRoot.innerHTML, /Apri le impostazioni di Google Photos/);
 });
 
 test("Import does not misreport a service failure as a gallery load failure", async () => {
