@@ -8,11 +8,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.google_photos_local_importer.gallery import (
-    _gallery_module_url,
+from custom_components.google_photos_local_importer.gallery.library import (
     _list_photos,
     _media_url,
     _validate_photo_relative_path,
+)
+from custom_components.google_photos_local_importer.gallery.setup import (
+    _gallery_module_url,
 )
 
 

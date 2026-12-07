@@ -57,6 +57,8 @@ duplicates. Review and clean the old folder manually if needed.
 - A Google Cloud project with the Google Photos Picker API enabled.
 - An OAuth client of type **Web application**, configured with the callback
 URL shown by Home Assistant.
+- A Google OAuth client created and controlled by the person installing the
+  integration. The project maintainer does not provide a shared OAuth client.
 
 ## Install and configure
 
@@ -75,10 +77,18 @@ URL shown by Home Assistant.
    and create an OAuth client of type **Web application**. Use the exact redirect
    URI shown by Home Assistant. The similarly named **Google Picker API** is a
    different service. Enter the client ID and client secret in Home Assistant.
-5. Confirm the encrypted-storage requirement, then complete Google's consent
+5. Configure the OAuth audience for your use. For personal use, Google may
+   allow an applicable personal-use exception. For an external app in Testing,
+   add your Google account to the test users. Testing mode has an audience cap
+   and can issue refresh tokens that expire after seven days. Do not use
+   Testing mode as a long-term public deployment. If you want other people to
+   use a production OAuth app, follow Google's current verification and any
+   security-assessment requirements for the scopes and use case. See Google's
+   [OAuth publishing and verification guidance](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview).
+6. Confirm the encrypted-storage requirement, then complete Google's consent
    flow. To change the destination or enable videos, open the integration's
    **Configure** screen.
-6. Open the **Google Photos** sidebar page and press **Import new photos**. Open
+7. Open the **Google Photos** sidebar page and press **Import new photos**. Open
    the link in the Home Assistant notification, select items in Google Photos
    Picker, and press **Done**.
    You can close the Picker tab after Done. If selection is still open, the
@@ -123,9 +133,11 @@ management system, and encrypt backups containing this data.
 At setup, the integration asks you to confirm this requirement immediately
 before opening Google OAuth. It cannot detect or verify the host encryption;
 the operator is responsible for meeting it. Publication of this source code is
-not Google approval or OAuth verification. Google requires OAuth verification
-for Photos API applications; confirm the production project scope class and any
-security assessment requirements with Google.
+not approval or verification of an OAuth project. Verification and security
+assessment requirements depend on the OAuth audience, requested scopes, and
+use case. Personal-use and testing exceptions may apply; a production app for
+other users must follow Google's current requirements. A setup confirmation is
+an acknowledgement only, not a technical compliance check.
 
 See [PRIVACY.md](PRIVACY.md) for the full data-handling notice and [Google
 Photos API policy](https://developers.google.com/photos/support/api-policy).

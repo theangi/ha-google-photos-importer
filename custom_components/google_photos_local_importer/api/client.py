@@ -1,14 +1,12 @@
-"""Official Google Photos Picker API client."""
+"""Authenticated HTTP client for the Google Photos Picker API."""
 
 from __future__ import annotations
 
 import asyncio
 import random
-import re
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin
 from uuid import uuid4
 
 from aiohttp import ClientError, ClientResponse, ClientSession
@@ -19,25 +17,29 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session
 
-from .const import MAX_PICKER_ITEMS, PICKER_API_BASE, PICKER_PAGE_SIZE
-from .models import (
+from ..const import MAX_PICKER_ITEMS, PICKER_API_BASE, PICKER_PAGE_SIZE
+from ..models import (
     ApiError,
     AuthenticationError,
     MediaKind,
     PickedMediaItem,
     PickingSession,
-    PollingConfig,
     SessionExpiredError,
 )
-from .storage import sanitize_filename
-
-_DURATION = re.compile(r"^(?P<seconds>\d+(?:\.\d+)?)s$")
-_GOOGLE_MEDIA_HOST_SUFFIXES = (
-    ".googleusercontent.com",
-    ".googleapis.com",
+from .parsing import _parse_media_item, _parse_session
+from .security import (
+    _MAX_MEDIA_REDIRECTS,
+    _MEDIA_REDIRECT_STATUSES,
+    _origin,
+    _safe_identifier,
+    _validate_google_media_url,
 )
-_MEDIA_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
-_MAX_MEDIA_REDIRECTS = 5
+
+
+def _retry_delay(attempt: int) -> float:
+    """Return exponential backoff with a small amount of random jitter."""
+    jitter: float = random.uniform(0, 0.25)
+    return float(2**attempt) + jitter
 
 
 class GooglePhotosPickerClient:
@@ -271,155 +273,3 @@ class GooglePhotosPickerClient:
                 # signed media URL and does not need that credential.
                 request_headers.pop("Authorization", None)
             current_url = next_url
-
-
-def _parse_session(
-    payload: dict[str, Any], *, require_picker_uri: bool = False
-) -> PickingSession:
-    media_items_set = bool(payload.get("mediaItemsSet", False))
-    try:
-        session_id = str(payload["id"])
-        expire_time = _parse_datetime(str(payload["expireTime"]))
-        _safe_identifier(session_id)
-        raw_picker_uri = payload.get("pickerUri")
-        if raw_picker_uri is None:
-            if require_picker_uri or not media_items_set:
-                raise KeyError("pickerUri")
-            picker_uri = None
-        else:
-            picker_uri = str(raw_picker_uri)
-            _validate_picker_uri(picker_uri)
-    except (KeyError, TypeError, ValueError) as err:
-        raise ApiError("Picker returned an invalid session") from err
-    polling_raw = payload.get("pollingConfig")
-    polling: PollingConfig | None = None
-    if isinstance(polling_raw, dict):
-        interval = _parse_duration(
-            polling_raw.get("pollInterval"), default=5.0, minimum=0.5
-        )
-        timeout = _parse_duration(
-            polling_raw.get("timeoutIn"), default=300.0, minimum=0.0
-        )
-        polling = PollingConfig(interval_seconds=interval, timeout_seconds=timeout)
-    return PickingSession(
-        session_id=session_id,
-        picker_uri=picker_uri,
-        expire_time=expire_time,
-        media_items_set=media_items_set,
-        polling=polling,
-    )
-
-
-def _parse_media_item(raw: dict[str, Any]) -> PickedMediaItem:
-    try:
-        media_file = raw["mediaFile"]
-        if not isinstance(media_file, dict):
-            raise TypeError
-        mime_type = str(media_file["mimeType"]).lower()
-        item_type = str(raw["type"]).upper()
-        if item_type == "PHOTO":
-            kind = MediaKind.PHOTO
-            expected_prefix = "image/"
-        elif item_type == "VIDEO":
-            kind = MediaKind.VIDEO
-            expected_prefix = "video/"
-        else:
-            raise ValueError
-        if not mime_type.startswith(expected_prefix):
-            raise ValueError
-        metadata = media_file.get("mediaFileMetadata") or {}
-        width = _optional_int(metadata.get("width"))
-        height = _optional_int(metadata.get("height"))
-        return PickedMediaItem(
-            google_id=str(raw["id"]),
-            create_time=_parse_datetime(str(raw["createTime"])),
-            kind=kind,
-            base_url=str(media_file["baseUrl"]),
-            mime_type=mime_type,
-            filename=sanitize_filename(str(media_file.get("filename") or "media")),
-            width=width,
-            height=height,
-            raw=raw,
-        )
-    except (KeyError, TypeError, ValueError) as err:
-        raise ApiError("Picker returned malformed media metadata") from err
-
-
-def _optional_int(value: Any) -> int | None:
-    if value is None:
-        return None
-    result = int(value)
-    return result if result >= 0 else None
-
-
-def _parse_datetime(value: str) -> datetime:
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
-
-
-def _parse_duration(value: Any, *, default: float, minimum: float) -> float:
-    if not isinstance(value, str):
-        return default
-    match = _DURATION.fullmatch(value)
-    if match is None:
-        return default
-    return max(minimum, float(match.group("seconds")))
-
-
-def _safe_identifier(value: str) -> str:
-    if not re.fullmatch(r"[A-Za-z0-9._~-]+", value):
-        raise ApiError("Picker returned an unsafe session identifier")
-    return value
-
-
-def _validate_google_media_url(value: str, *, allow_query: bool = False) -> None:
-    parsed = urlparse(value)
-    host = (parsed.hostname or "").lower()
-    try:
-        port = parsed.port
-    except ValueError as err:
-        raise ApiError("Picker returned an unsafe media download URL") from err
-    if (
-        parsed.scheme != "https"
-        or parsed.username is not None
-        or parsed.password is not None
-        or port not in {None, 443}
-        or (bool(parsed.query) and not allow_query)
-        or bool(parsed.fragment)
-        or not any(
-            host == suffix[1:] or host.endswith(suffix)
-            for suffix in _GOOGLE_MEDIA_HOST_SUFFIXES
-        )
-    ):
-        raise ApiError("Picker returned an unsafe media download URL")
-
-
-def _origin(value: str) -> tuple[str, str, int]:
-    """Return the normalized origin used for redirect credential isolation."""
-    parsed = urlparse(value)
-    return (
-        parsed.scheme.lower(),
-        (parsed.hostname or "").lower(),
-        parsed.port or 443,
-    )
-
-
-def _validate_picker_uri(value: str) -> None:
-    parsed = urlparse(value)
-    try:
-        port = parsed.port
-    except ValueError as err:
-        raise ApiError("Picker returned an unsafe picker URI") from err
-    if (
-        parsed.scheme != "https"
-        or (parsed.hostname or "").lower() != "photos.google.com"
-        or parsed.username is not None
-        or parsed.password is not None
-        or port not in {None, 443}
-    ):
-        raise ApiError("Picker returned an unsafe picker URI")
-
-
-def _retry_delay(attempt: int) -> float:
-    jitter: float = random.uniform(0, 0.25)
-    return float(2**attempt) + jitter

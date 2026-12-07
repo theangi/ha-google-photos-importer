@@ -73,10 +73,16 @@ the deployment meets Google requirements. The use of information received from
 Google Photos APIs will adhere to the Google User Data Policy, including the
 Limited Use requirements.
 
-Publishing this repository does not mean Google has verified the OAuth
-application. Google requires OAuth verification for Photos API applications;
-confirm applicable scope classification and any security assessment with the
-production Google Cloud project before offering access to other users.
+Publishing this repository does not mean Google has verified any OAuth
+application. Each installer configures their own Google Cloud project and OAuth
+client; the project maintainer does not provide shared OAuth credentials.
+Verification and security-assessment requirements depend on the audience,
+requested scopes, and use case. Google provides exceptions for some personal
+and testing uses. External projects in Testing mode are restricted to listed
+test users and can issue refresh tokens that expire after seven days. Before
+offering a production OAuth app to other users, check Google's current
+[publishing and verification guidance](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview)
+and the [Photos API policy](https://developers.google.com/photos/support/api-policy).
 
 Restrict access to Home Assistant and its media storage. Do not attach OAuth
 tokens, Picker session URLs, selected media, or personal diagnostics to public
