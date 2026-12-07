@@ -4,8 +4,6 @@
   "after_dependencies": ["http"],
   "codeowners": ["@theangi"],
   "config_flow": true,
-  "categories": ["productivity_information.documents_photos"],
-  "connectivity": ["cloud"],
   "dependencies": ["application_credentials"],
   "documentation": "https://github.com/theangi/ha-google-photos-importer",
   "integration_type": "service",
