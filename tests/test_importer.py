@@ -333,6 +333,52 @@ async def test_photos_only_skips_selected_videos_without_downloading(
 
 
 @pytest.mark.asyncio
+async def test_photos_and_videos_option_imports_both_media_kinds(
+    hass, tmp_path: Path
+) -> None:
+    hass.config.time_zone = "Europe/Rome"
+    storage = MediaStorage(hass, tmp_path / "photo-frame")
+    await storage.async_prepare()
+    database = LibraryDatabase(hass, storage.database_path)
+    await database.async_open()
+    api = MixedMediaApi()
+
+    async def download(item: PickedMediaItem, target: Path) -> str:
+        if item.kind is MediaKind.VIDEO:
+            target.write_bytes(b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isommp42")
+            return "video/mp4"
+        return await ReadyApi.async_download(api, item, target)
+
+    api.async_download = download  # type: ignore[method-assign]
+
+    async def after_import() -> None:
+        await storage.async_rebuild_output(await database.async_all_assets())
+
+    manager = ImportManager(
+        hass,
+        api,  # type: ignore[arg-type]
+        database,
+        storage,
+        concurrency=1,
+        include_videos=True,
+        after_import=after_import,
+        on_auth_failure=lambda: None,
+    )
+    try:
+        await manager.async_start()
+        assert manager._task is not None
+        await manager._task
+
+        assert manager.status.last_summary.imported == 2
+        assert len(list((storage.views_dir / "photos").iterdir())) == 1
+        assert len(list((storage.views_dir / "videos").iterdir())) == 1
+        assert (await database.async_library_stats())["videos"] == 1
+    finally:
+        await manager.async_shutdown()
+        await database.async_close()
+
+
+@pytest.mark.asyncio
 async def test_ha_shutdown_preserves_resumable_picker_session(
     hass, tmp_path: Path
 ) -> None:

@@ -23,6 +23,9 @@ global.window = {
       location: { replace() {} },
     };
   },
+  confirm() {
+    return true;
+  },
 };
 
 require("../custom_components/google_photos_local_importer/www/gallery-panel.js");
@@ -108,4 +111,45 @@ test("Import opens the returned Picker URL", async () => {
 
   assert.equal(panel._pickerUrl, "https://photos.google.com/picker/session");
   assert.equal(panel._error, "");
+});
+
+test("Deleting a photo does nothing when confirmation is cancelled", async () => {
+  let apiCalls = 0;
+  const panel = makePanel(async () => {
+    apiCalls += 1;
+  });
+  panel._items = [{ path: "photos/one.jpg", name: "one.jpg" }];
+  panel._total = 1;
+  global.window.confirm = () => false;
+
+  await panel._deletePhoto("photos/one.jpg");
+
+  assert.equal(apiCalls, 0);
+  assert.equal(panel._items.length, 1);
+  assert.equal(panel._total, 1);
+});
+
+test("Confirmed deletion calls the API and removes the photo from the gallery", async () => {
+  const calls = [];
+  const panel = makePanel(async (...args) => {
+    calls.push(args);
+  });
+  panel._items = [
+    { path: "photos/one.jpg", name: "one.jpg" },
+    { path: "photos/two.jpg", name: "two.jpg" },
+  ];
+  panel._total = 2;
+  panel._render = () => {};
+  global.window.confirm = () => true;
+
+  await panel._deletePhoto("photos/one.jpg");
+
+  assert.deepEqual(calls, [[
+    "DELETE",
+    "google_photos_local_importer/gallery",
+    { path: "photos/one.jpg" },
+  ]]);
+  assert.deepEqual(panel._items.map((item) => item.path), ["photos/two.jpg"]);
+  assert.equal(panel._total, 1);
+  assert.equal(panel._notice, "Photo deleted.");
 });

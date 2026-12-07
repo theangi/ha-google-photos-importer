@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -21,8 +22,11 @@ from custom_components.google_photos_local_importer.const import (
     CONF_STORAGE_PATH,
     DEFAULT_OPTIONS,
     DOMAIN,
+    MediaKind,
 )
 from custom_components.google_photos_local_importer.models import StorageError
+
+from .conftest import add_asset
 
 
 def _entry() -> MockConfigEntry:
@@ -197,9 +201,15 @@ async def test_options_confirm_path_change_and_warn_about_duplicates(
     hass.config.media_dirs = {"local": str(tmp_path)}
     entry = _entry()
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.google_photos_local_importer.async_get_config_entry_implementation",
-        AsyncMock(return_value=object()),
+    with (
+        patch(
+            "custom_components.google_photos_local_importer.async_get_config_entry_implementation",
+            AsyncMock(return_value=object()),
+        ),
+        patch(
+            "custom_components.google_photos_local_importer.update.ImporterUpdate.async_update",
+            AsyncMock(),
+        ),
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -225,3 +235,74 @@ async def test_options_confirm_path_change_and_warn_about_duplicates(
         assert entry.runtime_data.storage.root == new_root
         assert (tmp_path / "photo-frame" / ".google_photos_local_importer").is_dir()
         assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_delete_all_service_removes_imported_media_after_confirmation(
+    hass, tmp_path: Path
+) -> None:
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    entry = _entry()
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.google_photos_local_importer.async_get_config_entry_implementation",
+        AsyncMock(return_value=object()),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    runtime = entry.runtime_data
+    await add_asset(
+        runtime.database,
+        runtime.storage.assets_dir,
+        datetime(2026, 12, 1, tzinfo=UTC),
+        google_id="delete-all-photo",
+        sha256="e" * 64,
+        kind=MediaKind.PHOTO,
+    )
+    await runtime.async_after_import()
+    assert runtime.library_stats["photos"] == 1
+    assert list((runtime.storage.views_dir / "photos").iterdir())
+
+    await hass.services.async_call(
+        DOMAIN,
+        "delete_all_local_data",
+        {"confirm": "DELETE"},
+        blocking=True,
+    )
+
+    assert runtime.library_stats["photos"] == 0
+    assert await runtime.database.async_all_assets() == []
+    assert list((runtime.storage.views_dir / "photos").iterdir()) == []
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_options_can_enable_video_imports(hass, tmp_path: Path) -> None:
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    entry = _entry()
+    entry.add_to_hass(hass)
+    with (
+        patch(
+            "custom_components.google_photos_local_importer.async_get_config_entry_implementation",
+            AsyncMock(return_value=object()),
+        ),
+        patch(
+            "custom_components.google_photos_local_importer.update.ImporterUpdate.async_update",
+            AsyncMock(),
+        ),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        flow = await hass.config_entries.options.async_init(entry.entry_id)
+        fields = {field.schema: field.default() for field in flow["data_schema"].schema}
+        fields[CONF_MEDIA_TYPES] = "photos_and_videos"
+        result = await hass.config_entries.options.async_configure(
+            flow["flow_id"], fields
+        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+
+    assert entry.options[CONF_MEDIA_TYPES] == "photos_and_videos"
+    assert entry.runtime_data.importer._include_videos is True
+    assert await hass.config_entries.async_unload(entry.entry_id)
