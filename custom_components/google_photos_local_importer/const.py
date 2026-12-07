@@ -11,6 +11,7 @@ CONFIG_ENTRY_VERSION: Final = 2
 GALLERY_PANEL_PATH: Final = "google-photos"
 GALLERY_STATIC_PATH: Final = "/google_photos_local_importer"
 GALLERY_API_PATH: Final = "/api/google_photos_local_importer/gallery"
+GALLERY_VERSION_API_PATH: Final = "/api/google_photos_local_importer/version"
 GALLERY_PAGE_SIZE: Final = 48
 
 PLATFORMS: Final = ("button", "sensor", "update")

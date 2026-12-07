@@ -1,3 +1,6 @@
+// Keep in sync with manifest.json; the backend serves this version to open panels.
+const PANEL_VERSION = "0.9.13";
+
 const UI_TRANSLATIONS = {
   en: {
     title: "Google Photos",
@@ -69,11 +72,15 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     this._pickerUrl = "";
     this._notice = "";
     this._reauthRequired = false;
+    this._versionCheckInFlight = false;
+    this._versionReloadPending = false;
+    this._nextVersionCheckAt = 0;
   }
 
   set hass(hass) {
     this._hass = hass;
     if (this.isConnected && !this._loaded) this._load();
+    if (this.isConnected) this._checkForVersionChange();
   }
 
   set narrow(narrow) {
@@ -84,9 +91,15 @@ class GooglePhotosGalleryPanel extends HTMLElement {
   connectedCallback() {
     this._render();
     if (this._hass && !this._loaded) this._load();
+    this._checkForVersionChange();
+    this._versionCheckTimer = window.setInterval(
+      () => this._checkForVersionChange(),
+      30_000,
+    );
   }
 
   disconnectedCallback() {
+    window.clearInterval(this._versionCheckTimer);
     for (const url of this._imageUrls.values()) URL.revokeObjectURL(url);
     this._imageUrls.clear();
     this._imageRequests.clear();
@@ -141,6 +154,33 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       .toLowerCase()
       .split(/[-_]/, 1)[0];
     return UI_TRANSLATIONS[locale]?.[key] || UI_TRANSLATIONS.en[key] || key;
+  }
+
+  async _checkForVersionChange() {
+    if (
+      !this._hass
+      || !this.isConnected
+      || this._versionCheckInFlight
+      || this._versionReloadPending
+      || Date.now() < this._nextVersionCheckAt
+    ) return;
+    this._versionCheckInFlight = true;
+    this._nextVersionCheckAt = Date.now() + 5_000;
+    try {
+      const { version } = await this._hass.callApi(
+        "GET",
+        "google_photos_local_importer/version",
+      );
+      this._nextVersionCheckAt = Date.now() + 60_000;
+      if (version && version !== PANEL_VERSION) {
+        this._versionReloadPending = true;
+        window.location.reload();
+      }
+    } catch {
+      // HA may be restarting or temporarily offline; try again shortly.
+    } finally {
+      this._versionCheckInFlight = false;
+    }
   }
 
   async _load(reset = false) {

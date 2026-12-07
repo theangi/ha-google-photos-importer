@@ -22,6 +22,7 @@ from .const import (
     GALLERY_PAGE_SIZE,
     GALLERY_PANEL_PATH,
     GALLERY_STATIC_PATH,
+    GALLERY_VERSION_API_PATH,
 )
 from .models import ImportAlreadyRunningError
 from .runtime import ImporterRuntime
@@ -31,6 +32,9 @@ _IMAGE_EXTENSIONS = frozenset(
 )
 _CAPTURE_FILENAME = re.compile(r"^(\d{8}T\d{6})_")
 _EXIF_CAPTURE_TAGS = (36867, 36868, 306)
+_INTEGRATION_VERSION = json.loads(
+    (Path(__file__).parent / "manifest.json").read_text()
+)["version"]
 
 
 class GalleryView(HomeAssistantView):
@@ -106,6 +110,18 @@ class GalleryView(HomeAssistantView):
         if not deleted:
             raise web.HTTPNotFound(text="Photo not found")
         return self.json({"deleted": True})
+
+
+class GalleryVersionView(HomeAssistantView):
+    """Return the version loaded by the current Home Assistant process."""
+
+    requires_auth = True
+    url = GALLERY_VERSION_API_PATH
+    name = f"api:{DOMAIN}:gallery_version"
+
+    async def get(self, _request: web.Request) -> web.Response:
+        """Return the imported version so open panels can detect new releases."""
+        return self.json({"version": _INTEGRATION_VERSION})
 
 
 def _list_photos(root: Path) -> tuple[list[Path], int]:
@@ -253,9 +269,7 @@ async def async_setup_gallery(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 def _gallery_module_url() -> str:
     """Use the integration version to invalidate cached panel JavaScript."""
-    manifest = json.loads((Path(__file__).parent / "manifest.json").read_text())
-    version = manifest["version"]
-    return f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v={version}"
+    return f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v={_INTEGRATION_VERSION}"
 
 
 def _safe_photo_target(path: Path, folder: Path) -> bool:
@@ -283,3 +297,4 @@ async def async_setup_gallery_resources(hass: HomeAssistant) -> None:
         ]
     )
     hass.http.register_view(GalleryView(hass))
+    hass.http.register_view(GalleryVersionView())
