@@ -105,6 +105,10 @@ class ImporterRuntime:
 
     async def async_delete_all_local_data(self) -> None:
         """Erase indexed local media after an explicit service confirmation."""
+        if self.importer.active:
+            raise ImportAlreadyRunningError(
+                "Wait for the current import to finish before deleting the library"
+            )
         assets = await self.database.async_all_assets()
         await self.storage.async_rebuild_output([], previous_assets=assets)
         paths = await self.database.async_delete_all_data()

@@ -81,8 +81,11 @@ test("Authentication error renders a prominent recovery card", () => {
 
   assert.match(panel.shadowRoot.innerHTML, /class="auth-error" role="alert"/);
   assert.match(panel.shadowRoot.innerHTML, /Reconnect Google Photos/);
-  assert.match(panel.shadowRoot.innerHTML, /href="\/config\/integrations"/);
-  assert.match(panel.shadowRoot.innerHTML, /Open Integrations/);
+  assert.match(
+    panel.shadowRoot.innerHTML,
+    /href="\/config\/integrations\/integration\/google_photos_local_importer"/,
+  );
+  assert.match(panel.shadowRoot.innerHTML, /Open Google Photos settings/);
   assert.doesNotMatch(panel.shadowRoot.innerHTML, /class="error" role="alert"/);
 
   panel._hass.language = "it";

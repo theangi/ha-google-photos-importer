@@ -76,7 +76,10 @@ async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
         await _runtime_for_call(hass).importer.async_cancel()
 
     async def handle_delete_all(_call: ServiceCall) -> None:
-        await _runtime_for_call(hass).async_delete_all_local_data()
+        try:
+            await _runtime_for_call(hass).async_delete_all_local_data()
+        except ImportAlreadyRunningError as err:
+            raise ServiceValidationError(str(err)) from err
 
     hass.services.async_register(
         DOMAIN,

@@ -1,5 +1,5 @@
 // Keep in sync with manifest.json; the backend serves this version to open panels.
-const PANEL_VERSION = "0.9.15";
+const PANEL_VERSION = "0.9.18";
 
 const UI_TRANSLATIONS = {
   en: {
@@ -10,11 +10,21 @@ const UI_TRANSLATIONS = {
     importError: "Could not start the import.",
     authTitle: "Reconnect Google Photos",
     authExpired: "Your Google authorization has expired, so Home Assistant could not start the import. Reconnect your Google account in Home Assistant, then try again.",
-    openIntegrations: "Open Integrations",
+    openIntegration: "Open Google Photos settings",
     location: "Saved in",
     delete: "Delete photo",
-    confirmDelete: "Delete this photo from Home Assistant storage? This cannot be undone.",
+    confirmDelete: "Delete {photo} from Home Assistant storage? The original in Google Photos will remain untouched. This cannot be undone.",
     deleted: "Photo deleted.",
+    clearLibrary: "Delete all local copies",
+    clearTitle: "Delete all imported media?",
+    clearDescription: "This permanently removes all imported photos and videos from Home Assistant. Originals in Google Photos are not affected. Type DELETE to confirm.",
+    clearPlaceholder: "Type DELETE",
+    clearConfirm: "Delete all local copies",
+    cancel: "Cancel",
+    cleared: "All imported media was deleted.",
+    clearError: "Could not delete the imported media.",
+    imageError: "This preview could not be loaded.",
+    retry: "Retry",
     pickerLink: "Open Google Photos picker",
     refresh: "Refresh",
     count: "photos",
@@ -35,11 +45,21 @@ const UI_TRANSLATIONS = {
     importError: "Impossibile avviare l'importazione.",
     authTitle: "Ricollega Google Photos",
     authExpired: "L'autorizzazione Google è scaduta, quindi Home Assistant non ha potuto avviare l'importazione. Ricollega il tuo account Google in Home Assistant, poi riprova.",
-    openIntegrations: "Apri Integrazioni",
+    openIntegration: "Apri le impostazioni di Google Photos",
     location: "Salvate in",
     delete: "Elimina foto",
-    confirmDelete: "Eliminare questa foto dalla memoria di Home Assistant? L'operazione non può essere annullata.",
+    confirmDelete: "Eliminare {photo} dalla memoria di Home Assistant? L'originale in Google Photos resterà intatto. L'operazione non può essere annullata.",
     deleted: "Foto eliminata.",
+    clearLibrary: "Elimina tutte le copie locali",
+    clearTitle: "Eliminare tutti i contenuti importati?",
+    clearDescription: "Questa operazione elimina definitivamente da Home Assistant tutte le foto e i video importati. Gli originali in Google Photos non vengono toccati. Scrivi DELETE per confermare.",
+    clearPlaceholder: "Scrivi DELETE",
+    clearConfirm: "Elimina tutte le copie locali",
+    cancel: "Annulla",
+    cleared: "Tutti i contenuti importati sono stati eliminati.",
+    clearError: "Impossibile eliminare i contenuti importati.",
+    imageError: "Impossibile caricare questa anteprima.",
+    retry: "Riprova",
     pickerLink: "Apri il selettore di Google Photos",
     refresh: "Aggiorna",
     count: "foto",
@@ -67,10 +87,14 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     this._loaded = false;
     this._imageUrls = new Map();
     this._imageRequests = new Map();
+    this._failedImages = new Set();
     this._libraryPath = "";
     this._importing = false;
     this._pickerUrl = "";
     this._notice = "";
+    this._clearLibraryOpen = false;
+    this._clearLibraryValue = "";
+    this._clearLibraryBusy = false;
     this._reauthRequired = false;
     this._versionCheckInFlight = false;
     this._versionReloadPending = false;
@@ -116,6 +140,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       if (!response.ok) throw new Error(`Image request failed (${response.status})`);
       const objectUrl = URL.createObjectURL(await response.blob());
       this._imageUrls.set(url, objectUrl);
+      this._failedImages.delete(url);
       return objectUrl;
     }).finally(() => this._imageRequests.delete(url));
     this._imageRequests.set(url, request);
@@ -129,7 +154,8 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       image.src = url;
       image.dataset.loaded = "true";
     }).catch(() => {
-      image.alt = `${image.alt} (image unavailable)`;
+      this._failedImages.add(image.dataset.authSrc);
+      this._render();
     }).finally(() => { delete image.dataset.loading; });
   }
 
@@ -154,6 +180,11 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       .toLowerCase()
       .split(/[-_]/, 1)[0];
     return UI_TRANSLATIONS[locale]?.[key] || UI_TRANSLATIONS.en[key] || key;
+  }
+
+  _isImportActive() {
+    const state = this._hass?.states?.["sensor.google_photos_import_status"]?.state;
+    return ["creating_session", "waiting_for_selection", "listing", "downloading", "finalizing"].includes(state);
   }
 
   async _checkForVersionChange() {
@@ -227,6 +258,17 @@ class GooglePhotosGalleryPanel extends HTMLElement {
         .secondary { background:var(--secondary-background-color); color:var(--primary-text-color); }
         .count { color:var(--secondary-text-color); margin:0 0 12px; }
         .library-path { color:var(--secondary-text-color); margin:-4px 0 16px; overflow-wrap:anywhere; }
+        .library-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+        .image-failed { display:flex; height:100%; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:12px; text-align:center; color:var(--secondary-text-color); }
+        .viewer .image-failed { min-height:40vh; min-width:min(90vw,600px); }
+        .dialog-backdrop { position:fixed; z-index:20; inset:0; display:grid; place-items:center; padding:20px; background:#000b; }
+        .dialog { width:min(100%,480px); padding:24px; border-radius:16px; color:var(--primary-text-color); background:var(--card-background-color); box-shadow:0 8px 32px #0006; }
+        .dialog h2 { margin:0 0 12px; font-size:20px; }
+        .dialog p { line-height:1.5; }
+        .dialog-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-top:20px; }
+        .danger { background:var(--error-color); color:var(--text-primary-color,#fff); }
+        .danger:disabled { opacity:.5; cursor:not-allowed; }
+        .dialog input { width:100%; padding:12px; border:1px solid var(--divider-color); border-radius:8px; color:var(--primary-text-color); background:var(--primary-background-color); font:inherit; }
         .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; }
         .tile { position:relative; overflow:hidden; aspect-ratio:1; background:var(--secondary-background-color); border-radius:8px; }
         .photo { display:block; width:100%; height:100%; overflow:hidden; padding:0; border-radius:0; background:transparent; }
@@ -271,16 +313,17 @@ class GooglePhotosGalleryPanel extends HTMLElement {
             <button class="primary" id="import" ${this._importing ? "disabled" : ""}>${this._importing ? this._text("importing") : this._text("import")}</button>
           </div>
         </header>
-        ${this._error && this._reauthRequired ? `<section class="auth-error" role="alert" aria-live="assertive"><svg class="auth-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2 1 21h22L12 2zm1 14h-2v-2h2v2zm0-4h-2V8h2v4z"/></svg><div class="auth-copy"><h2>${this._text("authTitle")}</h2><p>${this._escape(this._error)}</p><a class="auth-action" href="/config/integrations">${this._text("openIntegrations")}</a></div></section>` : this._error ? `<div class="error" role="alert">${this._escape(this._error)}</div>` : ""}
-        ${this._libraryPath ? `<p class="library-path">${this._text("location")}: <code>${this._escape(this._libraryPath)}</code></p>` : ""}
+        ${this._error && this._reauthRequired ? `<section class="auth-error" role="alert" aria-live="assertive"><svg class="auth-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2 1 21h22L12 2zm1 14h-2v-2h2v2zm0-4h-2V8h2v4z"/></svg><div class="auth-copy"><h2>${this._text("authTitle")}</h2><p>${this._escape(this._error)}</p><a class="auth-action" href="/config/integrations/integration/google_photos_local_importer">${this._text("openIntegration")}</a></div></section>` : this._error ? `<div class="error" role="alert">${this._escape(this._error)}</div>` : ""}
+        ${this._libraryPath ? `<div class="library-row"><p class="library-path">${this._text("location")}: <code>${this._escape(this._libraryPath)}</code></p>${this._hass?.user?.is_admin ? `<button class="secondary" id="delete-all" ${this._isImportActive() ? "disabled" : ""}>${this._text("clearLibrary")}</button>` : ""}</div>` : ""}
         ${this._pickerUrl ? `<p class="import-status"><a href="${this._escape(this._pickerUrl)}" target="_blank" rel="noopener">${this._text("pickerLink")}</a></p>` : ""}
         ${this._notice ? `<p class="import-status" role="status">${this._escape(this._notice)}</p>` : ""}
         <p class="count">${this._total} ${this._text("count")}</p>
-        ${this._items.length ? `<section class="grid" aria-label="${this._text("subtitle")}">${this._items.map((item, index) => `<div class="tile"><button class="photo" data-index="${index}" aria-label="${this._escape(item.name)}"><img data-auth-src="${this._escape(item.url)}" alt="${this._escape(item.name)}" loading="lazy"></button>${this._hass?.user?.is_admin ? `<button class="delete" data-path="${this._escape(item.path)}" aria-label="${this._text("delete")}" title="${this._text("delete")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z"/></svg></button>` : ""}</div>`).join("")}</section>` : this._loading ? `<div class="loading">${this._text("loading")}</div>` : `<div class="empty">${this._text("empty")}</div>`}
+        ${this._items.length ? `<section class="grid" aria-label="${this._text("subtitle")}">${this._items.map((item, index) => `<div class="tile">${this._failedImages.has(item.url) ? `<div class="image-failed" role="status"><span>${this._text("imageError")}</span><button class="secondary retry-image" data-url="${this._escape(item.url)}">${this._text("retry")}</button></div>` : `<button class="photo" data-index="${index}" aria-label="${this._escape(item.name)}"><img data-auth-src="${this._escape(item.url)}" alt="${this._escape(item.name)}" loading="lazy"></button>`}${this._hass?.user?.is_admin ? `<button class="delete" data-path="${this._escape(item.path)}" aria-label="${this._text("delete")}" title="${this._text("delete")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z"/></svg></button>` : ""}</div>`).join("")}</section>` : this._loading ? `<div class="loading">${this._text("loading")}</div>` : `<div class="empty">${this._text("empty")}</div>`}
         ${this._loading && this._items.length ? `<div class="loading">${this._text("loading")}</div>` : ""}
         ${this._items.length < this._total ? `<div class="more"><button id="more" class="secondary" ${this._loading ? "disabled" : ""}>${this._text("more")}</button></div>` : ""}
       </main>
-      ${selected ? `<div class="backdrop" id="backdrop"><div class="viewer" role="dialog" aria-modal="true"><img data-auth-src="${this._escape(selected.url)}" alt="${this._escape(selected.name)}"><div class="viewer-bar"><button id="previous" aria-label="${this._text("previous")}">‹</button><span>${this._escape(selected.name)}</span><button id="next" aria-label="${this._text("next")}">›</button><button id="close">${this._text("close")}</button></div></div></div>` : ""}
+      ${selected ? `<div class="backdrop" id="backdrop"><div class="viewer" role="dialog" aria-modal="true">${this._failedImages.has(selected.url) ? `<div class="image-failed"><span>${this._text("imageError")}</span><button class="secondary retry-image" data-url="${this._escape(selected.url)}">${this._text("retry")}</button></div>` : `<img data-auth-src="${this._escape(selected.url)}" alt="${this._escape(selected.name)}">`}<div class="viewer-bar"><button id="previous" aria-label="${this._text("previous")}">‹</button><span>${this._escape(selected.name)}</span><button id="next" aria-label="${this._text("next")}">›</button><button id="close">${this._text("close")}</button></div></div></div>` : ""}
+      ${this._clearLibraryOpen ? `<div class="dialog-backdrop"><section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="clear-title"><h2 id="clear-title">${this._text("clearTitle")}</h2><p>${this._text("clearDescription")}</p>${this._deleteError ? `<p class="error" role="alert">${this._escape(this._deleteError)}</p>` : ""}<input id="clear-library-input" autocomplete="off" placeholder="${this._text("clearPlaceholder")}" aria-label="${this._text("clearPlaceholder")}" value="${this._escape(this._clearLibraryValue)}"><div class="dialog-actions"><button class="secondary" id="cancel-clear" ${this._clearLibraryBusy ? "disabled" : ""}>${this._text("cancel")}</button><button class="danger" id="confirm-clear" ${this._clearLibraryValue === "DELETE" && !this._clearLibraryBusy ? "" : "disabled"}>${this._text("clearConfirm")}</button></div></section></div>` : ""}
     `;
     this.shadowRoot.getElementById("refresh")?.addEventListener("click", () => this._load(true));
     this.shadowRoot.getElementById("more")?.addEventListener("click", () => this._load());
@@ -293,6 +336,30 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       event.stopPropagation();
       this._deletePhoto(button.dataset.path);
     }));
+    this.shadowRoot.querySelectorAll(".retry-image").forEach((button) => button.addEventListener("click", () => {
+      this._failedImages.delete(button.dataset.url);
+      this._render();
+    }));
+    this.shadowRoot.getElementById("delete-all")?.addEventListener("click", () => {
+      this._clearLibraryValue = "";
+      this._deleteError = "";
+      this._clearLibraryOpen = true;
+      this._render();
+      this.shadowRoot.getElementById("clear-library-input")?.focus();
+    });
+    this.shadowRoot.getElementById("cancel-clear")?.addEventListener("click", () => {
+      this._clearLibraryOpen = false;
+      this._deleteError = "";
+      this._render();
+    });
+    this.shadowRoot.getElementById("clear-library-input")?.addEventListener("input", (event) => {
+      this._clearLibraryValue = event.target.value;
+      const confirm = this.shadowRoot.getElementById("confirm-clear");
+      if (confirm) confirm.disabled = this._clearLibraryValue !== "DELETE" || this._clearLibraryBusy;
+    });
+    this.shadowRoot.getElementById("confirm-clear")?.addEventListener("click", () => {
+      this._deleteAllLocalData();
+    });
     this.shadowRoot.getElementById("close")?.addEventListener("click", () => this._close());
     this.shadowRoot.getElementById("backdrop")?.addEventListener("click", (event) => {
       if (event.target.id === "backdrop") this._close();
@@ -301,6 +368,12 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     this.shadowRoot.getElementById("next")?.addEventListener("click", () => this._move(1));
     this._observeImages();
     this._keyHandler = (event) => {
+      if (this._clearLibraryOpen && event.key === "Escape" && !this._clearLibraryBusy) {
+        this._clearLibraryOpen = false;
+        this._deleteError = "";
+        this._render();
+        return;
+      }
       if (this._selected < 0) return;
       if (event.key === "Escape") this._close();
       if (event.key === "ArrowLeft") this._move(-1);
@@ -355,7 +428,9 @@ class GooglePhotosGalleryPanel extends HTMLElement {
   }
 
   async _deletePhoto(path) {
-    if (!path || !window.confirm(this._text("confirmDelete"))) return;
+    const photo = path?.split("/").at(-1);
+    const confirmation = this._text("confirmDelete").replace("{photo}", photo || "");
+    if (!path || !window.confirm(confirmation)) return;
     this._error = "";
     this._notice = "";
     try {
@@ -371,6 +446,34 @@ class GooglePhotosGalleryPanel extends HTMLElement {
       this._render();
     } catch (error) {
       this._error = `${this._text("deleteError")} ${error?.message || ""}`;
+      this._render();
+    }
+  }
+
+  async _deleteAllLocalData() {
+    if (!this._clearLibraryOpen || this._clearLibraryValue !== "DELETE" || this._clearLibraryBusy) return;
+    this._clearLibraryBusy = true;
+    this._deleteError = "";
+    this._render();
+    try {
+      await this._hass.callApi(
+        "POST",
+        "services/google_photos_local_importer/delete_all_local_data",
+        { confirm: "DELETE" },
+      );
+      this._items = [];
+      this._offset = 0;
+      this._total = 0;
+      this._failedImages.clear();
+      for (const objectUrl of this._imageUrls.values()) URL.revokeObjectURL(objectUrl);
+      this._imageUrls.clear();
+      this._clearLibraryOpen = false;
+      this._clearLibraryValue = "";
+      this._notice = this._text("cleared");
+    } catch (error) {
+      this._deleteError = `${this._text("clearError")} ${error?.message || ""}`.trim();
+    } finally {
+      this._clearLibraryBusy = false;
       this._render();
     }
   }

@@ -104,11 +104,12 @@ does not support whole-album selection or pre-filtering by media type. When
 videos are disabled, selected videos are skipped without being downloaded.
 
 To remove one imported photo, use its delete control in the gallery and confirm
-the prompt. To erase the entire importer library, call the
-`google_photos_local_importer.delete_all_local_data` action with `confirm: DELETE`.
-Both operations remove Home Assistant copies only; they do not delete media
-from Google Photos. Removing the integration alone leaves its configured
-storage folder in place.
+the photo name in the prompt. To erase the entire importer library, choose
+**Delete all local copies** in the gallery and type `DELETE` to confirm. Both
+operations remove Home Assistant copies only; they do not delete media from
+Google Photos. The `google_photos_local_importer.delete_all_local_data` action
+remains available for automations. Removing the integration alone leaves its
+configured storage folder in place.
 
 ## Encrypted storage and Google policy
 
