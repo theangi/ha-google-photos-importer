@@ -60,7 +60,7 @@ async def async_setup_gallery_resources(hass: HomeAssistant) -> None:
         [
             StaticPathConfig(
                 f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js",
-                str(Path(__file__).parent / "www" / "gallery-panel.js"),
+                str(Path(__file__).parents[1] / "www" / "gallery-panel.js"),
                 cache_headers=True,
             )
         ]

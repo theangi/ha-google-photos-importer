@@ -37,7 +37,10 @@
 - Before release, keep `www/gallery-panel.js` `PANEL_VERSION` equal to the
   integration manifest version. The gallery module URL uses the manifest
   version for cache invalidation, so add and run a test that asserts this
-  equality whenever either version changes.
+  equality whenever either version changes. Test the authenticated HTTP route
+  for the panel module and verify it returns the JavaScript source. Resolve its
+  disk path from the integration root, since the module is in `www/` beside
+  `gallery/`, not inside the gallery package directory.
 
 ## Branch commit flow
 
