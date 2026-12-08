@@ -19,6 +19,7 @@ from homeassistant.helpers.config_entry_oauth2_flow import (
     OAuth2Session,
     async_get_config_entry_implementation,
 )
+from homeassistant.helpers.service import async_register_admin_service
 
 from .api import GooglePhotosPickerClient
 from .const import (
@@ -92,7 +93,8 @@ async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
     hass.services.async_register(
         DOMAIN, SERVICE_CANCEL_IMPORT, handle_cancel_import, schema=ConfigSchema({})
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_DELETE_ALL,
         handle_delete_all,

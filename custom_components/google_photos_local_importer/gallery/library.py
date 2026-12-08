@@ -120,7 +120,7 @@ def _validate_photo_relative_path(value: str) -> PurePosixPath:
     if (
         path.is_absolute()
         or path.as_posix() != value
-        or len(path.parts) < 2
+        or len(path.parts) < 1
         or any(part in {"", ".", ".."} or part.startswith(".") for part in path.parts)
         or Path(path.name).suffix.lower() not in _IMAGE_EXTENSIONS
     ):

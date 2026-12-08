@@ -111,9 +111,10 @@ class ImporterRuntime:
             )
         assets = await self.database.async_all_assets()
         await self.storage.async_rebuild_output([], previous_assets=assets)
-        paths = await self.database.async_delete_all_data()
+        paths = [asset.local_path for asset in assets]
         for path in paths:
             await self.storage.async_discard(path)
+        await self.database.async_delete_all_data()
         await self.async_refresh_stats()
 
     async def async_delete_photo(self, relative_path: PurePosixPath) -> bool:
@@ -154,6 +155,9 @@ class ImporterRuntime:
             ),
             None,
         )
+        legacy_path = relative_path.parts[0] in {"photos", "assets", "views"}
+        if asset is None and not legacy_path:
+            return False
         paths_to_remove = await self.hass.async_add_executor_job(
             _find_photo_aliases, self.storage.root, target
         )
