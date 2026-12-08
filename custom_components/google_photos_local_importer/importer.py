@@ -160,6 +160,8 @@ class ImportManager:
             self._notify()
             return
         self.status.state = ImportState.WAITING_FOR_SELECTION
+        self.status.picker_uri = unfinished.get("picker_uri")
+        self.status.expires_at = datetime.fromisoformat(str(unfinished["expire_time"]))
         self._shutdown_requested = False
         self._task = self._hass.async_create_task(
             self._async_run_session(
@@ -174,9 +176,15 @@ class ImportManager:
         async with self._lock:
             if self.active:
                 raise ImportAlreadyRunningError("A Google Photos import is active")
-            self.status = RuntimeStatus(
-                state=ImportState.CREATING_SESSION,
-            )
+            self.status.state = ImportState.CREATING_SESSION
+            self.status.picker_uri = None
+            self.status.expires_at = None
+            self.status.current = 0
+            self.status.total = 0
+            self.status.progress = 0.0
+            self.status.last_error = None
+            self.status.last_summary = ImportSummary()
+            self._item_processor.status = self.status
             self._notify()
             try:
                 session = await self._api.async_create_session()
