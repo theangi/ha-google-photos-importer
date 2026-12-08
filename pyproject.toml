@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ha-google-photos-local-importer"
-version = "0.9.20"
+version = "0.9.21"
 description = "Simple Google Photos Picker importer for Home Assistant"
 readme = "README.md"
 requires-python = ">=3.14.2"
@@ -26,7 +26,7 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-addopts = "-ra --strict-markers --strict-config"
+addopts = "-ra --strict-markers --strict-config --cov=custom_components/google_photos_local_importer --cov-report=term-missing:skip-covered"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 
