@@ -9,20 +9,39 @@
   split it mechanically. Separate cohesive responsibilities when doing so makes
   ownership, testing, or future changes clearer.
 - When refactoring, preserve public integration APIs where practical, update
-  affected tests, and run the relevant local quality checks before asking to
-  commit or publish.
+  affected tests, and run the relevant local quality checks before committing or
+  publishing.
 
-## End-of-task Commit Flow
+## Repository language and code comments
 
-When the requested goal is achieved, ask the user whether they want to commit
-and push the changes.
+- English is the only language for repository content, including code,
+  identifiers, documentation, tests, commit messages, and release notes.
+  Non-English text is allowed only in translation resources.
+- Do not add comments to code. Keep code self-explanatory through clear names
+  and structure.
 
-If the user says yes, run:
+## Pull requests, commits, and releases
+
+- Every repository change, including documentation-only changes, requires a
+  new integration release.
+- Run all relevant checks locally and confirm they pass before pushing any
+  changes.
+- Use a pull request for changes to `main`. Squash every pull request into one
+  commit when merging it.
+- Every commit that lands on `main`, including release commits, must start with
+  one meaningful emoji followed by an imperative phrase that naturally
+  completes `This commit will ...`.
+- Keep release notes in English and describe the actual user-visible change.
+- After CI passes, merge the pull request and verify that the release workflow
+  published the tag and integration ZIP.
+
+## Branch commit flow
+
+Create branch commits with the repository helper:
 
 ```bash
 ./scripts/commit-and-push.sh "<emoji> <imperative phrase>"
 ```
 
-The subject starts with one meaningful emoji followed by an imperative phrase
-that naturally completes `This commit will ...`.
-
+The subject follows the same emoji and imperative-phrase convention used for
+commits on `main`.
