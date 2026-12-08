@@ -309,4 +309,4 @@ async def test_gallery_panel_module_is_served(
     )
 
     assert response.status == 200
-    assert 'const PANEL_VERSION = "0.9.25";' in await response.text()
+    assert 'const PANEL_VERSION = "0.9.26";' in await response.text()

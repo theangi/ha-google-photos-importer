@@ -8,6 +8,9 @@
   modules. A large file is a prompt to review its boundaries, not a reason to
   split it mechanically. Separate cohesive responsibilities when doing so makes
   ownership, testing, or future changes clearer.
+- For every reported bug, add a regression test that reproduces it and verifies
+  the fix. Update agent instructions when a concrete workflow or verification
+  rule could prevent the same bug from recurring.
 - When refactoring, preserve public integration APIs where practical, update
   affected tests, and run the relevant local quality checks before committing or
   publishing.
