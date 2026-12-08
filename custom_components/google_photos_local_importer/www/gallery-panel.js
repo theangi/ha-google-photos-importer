@@ -1,5 +1,5 @@
 // Keep in sync with manifest.json; the backend serves this version to open panels.
-const PANEL_VERSION = "0.9.25";
+const PANEL_VERSION = "0.9.26";
 
 const UI_TRANSLATIONS = {
   en: {
