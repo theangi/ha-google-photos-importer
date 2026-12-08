@@ -34,6 +34,10 @@
 - Keep release notes in English and describe the actual user-visible change.
 - After CI passes, merge the pull request and verify that the release workflow
   published the tag and integration ZIP.
+- Before release, keep `www/gallery-panel.js` `PANEL_VERSION` equal to the
+  integration manifest version. The gallery module URL uses the manifest
+  version for cache invalidation, so add and run a test that asserts this
+  equality whenever either version changes.
 
 ## Branch commit flow
 
