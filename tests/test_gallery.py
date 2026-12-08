@@ -164,11 +164,14 @@ def test_gallery_module_url_uses_manifest_version() -> None:
     )
     version = json.loads(manifest.read_text())["version"]
     panel_source = manifest.with_name("www").joinpath("gallery-panel.js").read_text()
+    gallery_setup = manifest.parent / "gallery" / "setup.py"
+    setup_source = gallery_setup.read_text()
 
     assert _gallery_module_url(version) == (
         f"{GALLERY_STATIC_PATH}/{DOMAIN}-panel.js?v={version}"
     )
     assert f'const PANEL_VERSION = "{version}";' in panel_source
+    assert 'Path(__file__).parents[1] / "www" / "gallery-panel.js"' in setup_source
 
 
 @pytest.mark.parametrize(

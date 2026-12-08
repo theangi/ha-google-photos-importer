@@ -295,3 +295,18 @@ async def test_delete_rejects_traversal_and_active_import(
             entry.runtime_data.importer._task = None
     finally:
         await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_gallery_panel_module_is_served(
+    hass, hass_client, tmp_path: Path
+) -> None:
+    """The registered sidebar module URL serves the current panel source."""
+    await _load_importer(hass, tmp_path)
+    client = await hass_client()
+    response = await client.get(
+        "/google_photos_local_importer/google_photos_local_importer-panel.js"
+    )
+
+    assert response.status == 200
+    assert 'const PANEL_VERSION = "0.9.25";' in await response.text()
