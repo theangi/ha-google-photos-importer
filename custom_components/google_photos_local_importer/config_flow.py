@@ -30,6 +30,7 @@ from .const import (
 )
 from .models import StorageError
 from .options_flow import ImporterOptionsFlow
+from .schema_compat import ConfigSchema
 from .storage import resolve_library_path, sanitize_folder_name
 
 _LOGGER = logging.getLogger(__name__)
@@ -79,7 +80,7 @@ class GooglePhotosLocalImporterConfigFlow(
             )
             return self.async_show_form(
                 step_id="user",
-                data_schema=vol.Schema(
+                data_schema=ConfigSchema(
                     {
                         vol.Required(CONF_MEDIA_DIR, default=default_media): vol.In(
                             media_dirs
@@ -102,7 +103,7 @@ class GooglePhotosLocalImporterConfigFlow(
         except ValueError, StorageError:
             return self.async_show_form(
                 step_id="user",
-                data_schema=vol.Schema(
+                data_schema=ConfigSchema(
                     {
                         vol.Required(CONF_MEDIA_DIR): vol.In(media_dirs),
                         vol.Required(CONF_ROOT_FOLDER): str,
@@ -131,7 +132,7 @@ class GooglePhotosLocalImporterConfigFlow(
         except StorageError:
             return self.async_show_form(
                 step_id="user",
-                data_schema=vol.Schema(
+                data_schema=ConfigSchema(
                     {
                         vol.Required(CONF_MEDIA_DIR): vol.In(media_dirs),
                         vol.Required(CONF_ROOT_FOLDER): str,
@@ -157,7 +158,7 @@ class GooglePhotosLocalImporterConfigFlow(
             return await super().async_step_auth(user_input)
         return self.async_show_form(
             step_id="security_confirm",
-            data_schema=vol.Schema(
+            data_schema=ConfigSchema(
                 {vol.Required(CONF_CONFIRM_ENCRYPTED_STORAGE, default=False): bool}
             ),
             description_placeholders={"privacy_url": PRIVACY_URL},
@@ -167,7 +168,7 @@ class GooglePhotosLocalImporterConfigFlow(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Require affirmative confirmation before redirecting to Google."""
-        schema = vol.Schema(
+        schema = ConfigSchema(
             {vol.Required(CONF_CONFIRM_ENCRYPTED_STORAGE, default=False): bool}
         )
         if user_input is None:

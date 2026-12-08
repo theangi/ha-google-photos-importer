@@ -22,6 +22,7 @@ from .const import (
     DEFAULT_OPTIONS,
 )
 from .models import StorageError
+from .schema_compat import ConfigSchema
 from .storage import resolve_library_path
 
 
@@ -78,14 +79,14 @@ class ImporterOptionsFlow(OptionsFlow):
                     self._pending_options = options
                     return self.async_show_form(
                         step_id="path_change_confirm",
-                        data_schema=vol.Schema({}),
+                        data_schema=ConfigSchema({}),
                         description_placeholders={
                             "previous_path": previous,
                             "new_path": str(root),
                         },
                     )
                 return self.async_create_entry(title="", data=options)
-        schema = vol.Schema(
+        schema = ConfigSchema(
             {
                 vol.Required(CONF_STORAGE_PATH, default=path_input): TextSelector(),
                 vol.Required(

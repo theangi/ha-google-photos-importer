@@ -38,6 +38,7 @@ from .gallery import (
 )
 from .models import AuthenticationError, ImportAlreadyRunningError, StorageError
 from .runtime import ImporterRuntime
+from .schema_compat import ConfigSchema
 from .storage import MediaStorage, resolve_library_path
 
 type ImporterConfigEntry = ConfigEntry[ImporterRuntime]
@@ -85,17 +86,17 @@ async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
         DOMAIN,
         SERVICE_START_IMPORT,
         handle_start_import,
-        schema=vol.Schema({}),
+        schema=ConfigSchema({}),
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(
-        DOMAIN, SERVICE_CANCEL_IMPORT, handle_cancel_import, schema=vol.Schema({})
+        DOMAIN, SERVICE_CANCEL_IMPORT, handle_cancel_import, schema=ConfigSchema({})
     )
     hass.services.async_register(
         DOMAIN,
         SERVICE_DELETE_ALL,
         handle_delete_all,
-        schema=vol.Schema({vol.Required("confirm"): vol.Equal("DELETE")}),
+        schema=ConfigSchema({vol.Required("confirm"): vol.Equal("DELETE")}),
     )
     return True
 
