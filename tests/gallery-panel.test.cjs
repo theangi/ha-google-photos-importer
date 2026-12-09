@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
 let Panel;
+let pageReloads = 0;
 
 global.HTMLElement = class {
   attachShadow() {
@@ -14,6 +15,11 @@ global.customElements = {
   },
 };
 global.window = {
+  location: {
+    reload() {
+      pageReloads += 1;
+    },
+  },
   open() {
     return {
       closed: false,
@@ -50,6 +56,38 @@ function makePanel(callApi, state = "idle") {
   panel._render = () => {};
   return panel;
 }
+
+test("Older loaded Home Assistant version does not reload the gallery", async () => {
+  pageReloads = 0;
+  const panel = makePanel(async () => ({ version: "0.9.25" }));
+  panel.isConnected = true;
+
+  await panel._checkForVersionChange();
+
+  assert.equal(pageReloads, 0);
+  assert.equal(panel._versionReloadPending, false);
+});
+
+test("Gallery reloads when Home Assistant has a newer panel version", async () => {
+  pageReloads = 0;
+  const panel = makePanel(async () => ({ version: "0.9.30" }));
+  panel.isConnected = true;
+
+  await panel._checkForVersionChange();
+
+  assert.equal(pageReloads, 1);
+  assert.equal(panel._versionReloadPending, true);
+});
+
+test("Panel version checks compare numeric version components", async () => {
+  pageReloads = 0;
+  const panel = makePanel(async () => ({ version: "0.10.0" }));
+  panel.isConnected = true;
+
+  await panel._checkForVersionChange();
+
+  assert.equal(pageReloads, 1);
+});
 
 test("Import reports expired Google authorization clearly", async () => {
   const panel = makePanel(async () => {

@@ -44,6 +44,11 @@
   for the panel module and verify it returns the JavaScript source. Resolve its
   disk path from the integration root, since the module is in `www/` beside
   `gallery/`, not inside the gallery package directory.
+- Panel version polling may reload only when the version reported by the
+  running Home Assistant process is newer than the frontend module. When the
+  frontend module is newer than the loaded backend, Home Assistant needs a
+  restart; reloading the browser repeats the same mismatch and can loop
+  indefinitely. Add regression tests for both mismatch directions.
 
 ## Branch commit flow
 

@@ -17,5 +17,5 @@
   "issue_tracker": "https://github.com/theangi/ha-google-photos-importer/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.9.28"
+  "version": "0.9.29"
 }

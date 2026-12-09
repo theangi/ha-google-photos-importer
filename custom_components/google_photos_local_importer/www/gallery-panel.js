@@ -1,5 +1,22 @@
 // Keep in sync with manifest.json; the backend serves this version to open panels.
-const PANEL_VERSION = "0.9.28";
+const PANEL_VERSION = "0.9.29";
+
+function isVersionNewer(candidate, current) {
+  const parse = (version) => (
+    typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version)
+      ? version.split(".").map(Number)
+      : null
+  );
+  const candidateParts = parse(candidate);
+  const currentParts = parse(current);
+  if (!candidateParts || !currentParts) return false;
+  for (let index = 0; index < candidateParts.length; index += 1) {
+    if (candidateParts[index] !== currentParts[index]) {
+      return candidateParts[index] > currentParts[index];
+    }
+  }
+  return false;
+}
 
 const UI_TRANSLATIONS = {
   en: {
@@ -383,7 +400,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
         "google_photos_local_importer/version",
       );
       this._nextVersionCheckAt = Date.now() + 60_000;
-      if (version && version !== PANEL_VERSION) {
+      if (isVersionNewer(version, PANEL_VERSION)) {
         this._versionReloadPending = true;
         window.location.reload();
       }
