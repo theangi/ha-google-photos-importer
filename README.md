@@ -17,6 +17,8 @@ The code was generated with AI and tested by a human.
   configured media folder.
 - Avoids duplicate imports and can resume interrupted ones. The Home Assistant
   sidebar includes a local gallery.
+- Shows live import status and progress in the gallery, refreshes the photos
+  automatically after selection, and briefly highlights newly imported photos.
 - Lets you remove local copies without affecting the originals in Google Photos.
 
 The integration handles selected imports only. Library sync, album browsing,

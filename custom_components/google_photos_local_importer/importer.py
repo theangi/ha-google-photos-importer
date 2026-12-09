@@ -184,6 +184,7 @@ class ImportManager:
             self.status.progress = 0.0
             self.status.last_error = None
             self.status.last_summary = ImportSummary()
+            self.status.new_photo_paths.clear()
             self._item_processor.status = self.status
             self._notify()
             try:

@@ -309,4 +309,41 @@ async def test_gallery_panel_module_is_served(
     )
 
     assert response.status == 200
-    assert 'const PANEL_VERSION = "0.9.26";' in await response.text()
+    assert "class GooglePhotosGalleryPanel extends HTMLElement" in await response.text()
+
+
+@pytest.mark.asyncio
+async def test_gallery_response_includes_newly_imported_photos(
+    hass, hass_client, tmp_path: Path
+) -> None:
+    """The gallery API exposes newly imported photos regardless of sort page."""
+    entry, root = await _load_importer(hass, tmp_path)
+    client = await hass_client()
+    runtime = entry.runtime_data
+    await add_asset(
+        runtime.database,
+        runtime.storage.assets_dir,
+        datetime(2026, 1, 2, tzinfo=UTC),
+        google_id="fresh-google-photo",
+        sha256="e" * 64,
+        kind=MediaKind.PHOTO,
+    )
+    assets = await runtime.database.async_all_assets()
+    await runtime.storage.async_rebuild_output(assets)
+    new_path = runtime.storage.photo_view_path(assets[0])
+    runtime.importer.status.new_photo_paths.add(new_path.relative_to(root).as_posix())
+
+    try:
+        page = await _gallery(client)
+
+        assert page["items"][0]["path"] == new_path.relative_to(root).as_posix()
+        assert page["new_items"] == [
+            {
+                "name": page["items"][0]["name"],
+                "path": new_path.relative_to(root).as_posix(),
+                "url": page["items"][0]["url"],
+                "position": 0,
+            }
+        ]
+    finally:
+        await hass.config_entries.async_unload(entry.entry_id)

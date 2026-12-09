@@ -42,6 +42,7 @@ class GalleryView(HomeAssistantView):
         root = runtime.storage.root
         items, total = await self._hass.async_add_executor_job(_list_photos, root)
         page = items[offset : offset + GALLERY_PAGE_SIZE]
+        new_paths = runtime.importer.status.new_photo_paths
         return self.json(
             {
                 "items": [
@@ -49,8 +50,19 @@ class GalleryView(HomeAssistantView):
                         "name": path.name,
                         "path": path.relative_to(root).as_posix(),
                         "url": _media_url(self._hass, root, path),
+                        "position": offset + index,
                     }
-                    for path in page
+                    for index, path in enumerate(page)
+                ],
+                "new_items": [
+                    {
+                        "name": path.name,
+                        "path": path.relative_to(root).as_posix(),
+                        "url": _media_url(self._hass, root, path),
+                        "position": index,
+                    }
+                    for index, path in enumerate(items)
+                    if path.relative_to(root).as_posix() in new_paths
                 ],
                 "library_path": str(root),
                 "total": total,

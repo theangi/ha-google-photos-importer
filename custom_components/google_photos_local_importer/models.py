@@ -129,6 +129,7 @@ class RuntimeStatus:
     total: int = 0
     last_error: str | None = None
     last_summary: ImportSummary = field(default_factory=ImportSummary)
+    new_photo_paths: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True, slots=True)

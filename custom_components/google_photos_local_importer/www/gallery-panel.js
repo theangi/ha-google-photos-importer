@@ -1,5 +1,5 @@
 // Keep in sync with manifest.json; the backend serves this version to open panels.
-const PANEL_VERSION = "0.9.26";
+const PANEL_VERSION = "0.9.27";
 
 const UI_TRANSLATIONS = {
   en: {
@@ -8,6 +8,15 @@ const UI_TRANSLATIONS = {
     import: "Import new photos",
     importing: "Opening Google Photos…",
     importError: "Could not start the import.",
+    importPreparing: "Preparing the Google Photos picker…",
+    importWaiting: "Select your photos in Google Photos and press Done. This panel will update when the import starts.",
+    importListing: "Reading your selection…",
+    importProgress: "Importing {current} of {total} items ({progress}%).",
+    importFinalizing: "Finishing the import and updating your gallery…",
+    importComplete: "Import complete: {imported} imported, {existing} already present, {skipped} skipped, {failed} failed.",
+    importPartial: "Import finished with errors: {imported} imported, {existing} already present, {skipped} skipped, {failed} failed.",
+    importErrorStatus: "The import could not be completed.",
+    newPhoto: "New",
     authTitle: "Reconnect Google Photos",
     authExpired: "Your Google authorization has expired, so Home Assistant could not start the import. Reconnect your Google account in Home Assistant, then try again.",
     openIntegration: "Open Google Photos settings",
@@ -43,6 +52,15 @@ const UI_TRANSLATIONS = {
     import: "Importa nuove foto",
     importing: "Apertura di Google Photos…",
     importError: "Impossibile avviare l'importazione.",
+    importPreparing: "Preparazione del selettore Google Photos…",
+    importWaiting: "Seleziona le foto in Google Photos e premi Fine. Questo pannello si aggiornerà quando inizierà l'importazione.",
+    importListing: "Lettura della selezione…",
+    importProgress: "Importazione di {current} su {total} elementi ({progress}%).",
+    importFinalizing: "Completamento dell'importazione e aggiornamento della galleria…",
+    importComplete: "Importazione completata: {imported} importate, {existing} già presenti, {skipped} ignorate, {failed} non riuscite.",
+    importPartial: "Importazione terminata con errori: {imported} importate, {existing} già presenti, {skipped} ignorate, {failed} non riuscite.",
+    importErrorStatus: "Impossibile completare l'importazione.",
+    newPhoto: "Nuova",
     authTitle: "Ricollega Google Photos",
     authExpired: "L'autorizzazione Google è scaduta, quindi Home Assistant non ha potuto avviare l'importazione. Ricollega il tuo account Google in Home Assistant, poi riprova.",
     openIntegration: "Apri le impostazioni di Google Photos",
@@ -99,12 +117,22 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     this._versionCheckInFlight = false;
     this._versionReloadPending = false;
     this._nextVersionCheckAt = 0;
+    this._importState = "idle";
+    this._lastImportSnapshot = "";
+    this._galleryRefreshTimer = null;
+    this._galleryRefreshing = false;
+    this._markNewAfterRefresh = false;
+    this._preImportPaths = new Set();
+    this._importAddedPaths = new Set();
+    this._newPaths = new Set();
+    this._newPhotoTimer = null;
   }
 
   set hass(hass) {
     this._hass = hass;
     if (this.isConnected && !this._loaded) this._load();
     if (this.isConnected) this._checkForVersionChange();
+    this._syncImportStatus();
   }
 
   set narrow(narrow) {
@@ -124,6 +152,8 @@ class GooglePhotosGalleryPanel extends HTMLElement {
 
   disconnectedCallback() {
     window.clearInterval(this._versionCheckTimer);
+    this._stopGalleryRefresh();
+    window.clearTimeout(this._newPhotoTimer);
     for (const url of this._imageUrls.values()) URL.revokeObjectURL(url);
     this._imageUrls.clear();
     this._imageRequests.clear();
@@ -183,8 +213,158 @@ class GooglePhotosGalleryPanel extends HTMLElement {
   }
 
   _isImportActive() {
-    const state = this._hass?.states?.["sensor.google_photos_import_status"]?.state;
+    const state = this._importState;
     return ["creating_session", "waiting_for_selection", "listing", "downloading", "finalizing"].includes(state);
+  }
+
+  _syncImportStatus() {
+    const status = this._hass?.states?.["sensor.google_photos_import_status"];
+    const nextState = status?.state || "idle";
+    const previousState = this._importState;
+    const snapshot = JSON.stringify([
+      nextState,
+      status?.attributes?.current,
+      status?.attributes?.total,
+      status?.attributes?.progress,
+      status?.attributes?.last_imported,
+      status?.attributes?.last_already_present,
+      status?.attributes?.last_skipped,
+      status?.attributes?.last_failed,
+    ]);
+    if (nextState === previousState) {
+      if (snapshot === this._lastImportSnapshot) return;
+      this._lastImportSnapshot = snapshot;
+      if (this.isConnected) this._render();
+      return;
+    }
+    this._importState = nextState;
+    this._lastImportSnapshot = snapshot;
+    if (!this._isImportActive() && ["completed", "partial"].includes(nextState)) {
+      this._stopGalleryRefresh();
+      this._refreshGalleryDuringImport(this._isImportStateActive(previousState));
+    } else if (this._isImportActive()) {
+      if (!this._isImportStateActive(previousState)) {
+        this._preImportPaths = new Set(this._items.map((item) => item.path));
+        this._importAddedPaths.clear();
+      }
+      if (this._needsGalleryRefresh(nextState)) this._startGalleryRefresh();
+      else this._stopGalleryRefresh();
+    } else if (this._isImportStateActive(previousState)) {
+      this._stopGalleryRefresh();
+      if (["error", "cancelled", "expired", "login_required"].includes(nextState)) {
+        this._refreshGalleryDuringImport(true);
+      }
+    }
+    if (this.isConnected) this._render();
+  }
+
+  _isImportStateActive(state) {
+    return ["creating_session", "waiting_for_selection", "listing", "downloading", "finalizing"].includes(state);
+  }
+
+  _needsGalleryRefresh(state) {
+    return state === "finalizing";
+  }
+
+  _startGalleryRefresh() {
+    if (!this.isConnected || this._galleryRefreshTimer !== null) return;
+    this._galleryRefreshTimer = window.setInterval(
+      () => this._refreshGalleryDuringImport(),
+      4500,
+    );
+  }
+
+  _stopGalleryRefresh() {
+    if (this._galleryRefreshTimer === null) return;
+    window.clearInterval(this._galleryRefreshTimer);
+    this._galleryRefreshTimer = null;
+  }
+
+  async _refreshGalleryDuringImport(markNew = false) {
+    if (!this._hass || !this._loaded) return;
+    if (this._galleryRefreshing) {
+      this._markNewAfterRefresh ||= markNew;
+      return;
+    }
+    this._galleryRefreshing = true;
+    try {
+      const page = await this._hass.callApi(
+        "GET",
+        "google_photos_local_importer/gallery?offset=0",
+      );
+      const knownPaths = new Set(this._items.map((item) => item.path));
+      const baseline = this._preImportPaths;
+      const newItems = page.new_items || [];
+      const returnedItems = [...page.items, ...newItems];
+      const added = returnedItems.filter((item) => !knownPaths.has(item.path));
+      if (this._needsGalleryRefresh(this._importState) || markNew) {
+        newItems.forEach((item) => this._importAddedPaths.add(item.path));
+      }
+      if (markNew) {
+        const importedPaths = new Set([
+          ...this._importAddedPaths,
+          ...added.map((item) => item.path),
+        ]);
+        for (const path of importedPaths) {
+          if (!baseline.has(path)) this._newPaths.add(path);
+        }
+      }
+      const mergedItems = new Map(this._items.map((item) => [item.path, item]));
+      returnedItems.forEach((item) => mergedItems.set(item.path, item));
+      this._items = [...mergedItems.values()].sort(
+        (left, right) => (left.position ?? Number.MAX_SAFE_INTEGER)
+          - (right.position ?? Number.MAX_SAFE_INTEGER),
+      );
+      this._total = page.total;
+      this._libraryPath = page.library_path || this._libraryPath;
+      if (markNew && this._newPaths.size) {
+        window.clearTimeout(this._newPhotoTimer);
+        this._newPhotoTimer = window.setTimeout(() => {
+          this._newPaths.clear();
+          this._render();
+        }, 12_000);
+      }
+      this._render();
+    } catch {
+      // Keep the current gallery visible while Home Assistant is busy importing.
+    } finally {
+      this._galleryRefreshing = false;
+      if (this._markNewAfterRefresh) {
+        this._markNewAfterRefresh = false;
+        this._refreshGalleryDuringImport(true);
+      }
+    }
+  }
+
+  _importStatusMarkup() {
+    const status = this._hass?.states?.["sensor.google_photos_import_status"];
+    if (!status || !["creating_session", "waiting_for_selection", "listing", "downloading", "finalizing", "completed", "partial"].includes(status.state)) return "";
+    const attributes = status.attributes || {};
+    let message = "";
+    if (status.state === "creating_session") message = this._text("importPreparing");
+    if (status.state === "waiting_for_selection") message = this._text("importWaiting");
+    if (status.state === "listing") message = this._text("importListing");
+    if (status.state === "downloading") {
+      message = this._text("importProgress")
+        .replace("{current}", attributes.current ?? 0)
+        .replace("{total}", attributes.total ?? 0)
+        .replace("{progress}", attributes.progress ?? 0);
+    }
+    if (status.state === "finalizing") message = this._text("importFinalizing");
+    if (["completed", "partial"].includes(status.state)) {
+      const summary = this._text(status.state === "completed" ? "importComplete" : "importPartial");
+      message = summary
+        .replace("{imported}", attributes.last_imported ?? 0)
+        .replace("{existing}", attributes.last_already_present ?? 0)
+        .replace("{skipped}", attributes.last_skipped ?? 0)
+        .replace("{failed}", attributes.last_failed ?? 0);
+    }
+    const active = this._isImportStateActive(status.state);
+    const progress = Number(attributes.progress) || 0;
+    const bar = status.state === "downloading"
+      ? `<progress class="import-progress-bar" max="100" value="${Math.min(100, Math.max(0, progress))}" aria-label="${this._escape(message)}"></progress>`
+      : active ? `<div class="import-progress-bar indeterminate" role="progressbar" aria-label="${this._escape(message)}"></div>` : "";
+    return `<section class="import-progress" role="status" aria-live="polite"><span class="import-progress-message">${this._escape(message)}</span>${bar}</section>`;
   }
 
   async _checkForVersionChange() {
@@ -228,7 +408,12 @@ class GooglePhotosGalleryPanel extends HTMLElement {
         "GET",
         `google_photos_local_importer/gallery?offset=${this._offset}`,
       );
-      this._items = [...this._items, ...page.items];
+      const mergedItems = new Map(this._items.map((item) => [item.path, item]));
+      page.items.forEach((item) => mergedItems.set(item.path, item));
+      this._items = [...mergedItems.values()].sort(
+        (left, right) => (left.position ?? Number.MAX_SAFE_INTEGER)
+          - (right.position ?? Number.MAX_SAFE_INTEGER),
+      );
       this._offset += page.items.length;
       this._total = page.total;
       this._libraryPath = page.library_path || this._libraryPath;
@@ -257,6 +442,12 @@ class GooglePhotosGalleryPanel extends HTMLElement {
         .primary { background:var(--primary-color); color:var(--text-primary-color,#fff); }
         .secondary { background:var(--secondary-background-color); color:var(--primary-text-color); }
         .count { color:var(--secondary-text-color); margin:0 0 12px; }
+        .import-progress { display:grid; gap:9px; margin:0 0 18px; padding:14px 16px; border:1px solid var(--divider-color); border-radius:12px; background:var(--card-background-color); }
+        .import-progress-message { line-height:1.45; }
+        .import-progress-bar { display:block; width:100%; height:8px; overflow:hidden; border:0; border-radius:8px; accent-color:var(--primary-color); }
+        .import-progress-bar.indeterminate { position:relative; background:var(--divider-color); }
+        .import-progress-bar.indeterminate::after { position:absolute; inset:0 auto 0 0; width:38%; border-radius:inherit; background:var(--primary-color); content:""; animation:import-progress-slide 1.4s ease-in-out infinite alternate; }
+        @keyframes import-progress-slide { from { transform:translateX(0); } to { transform:translateX(165%); } }
         .library-path { color:var(--secondary-text-color); margin:-4px 0 16px; overflow-wrap:anywhere; }
         .library-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
         .image-failed { display:flex; height:100%; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:12px; text-align:center; color:var(--secondary-text-color); }
@@ -271,6 +462,10 @@ class GooglePhotosGalleryPanel extends HTMLElement {
         .dialog input { width:100%; padding:12px; border:1px solid var(--divider-color); border-radius:8px; color:var(--primary-text-color); background:var(--primary-background-color); font:inherit; }
         .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; }
         .tile { position:relative; overflow:hidden; aspect-ratio:1; background:var(--secondary-background-color); border-radius:8px; }
+        .tile.is-new { animation:new-photo-glow 1.2s ease-in-out 2; }
+        .new-badge { position:absolute; z-index:1; top:9px; left:9px; padding:4px 8px; border-radius:999px; color:var(--text-primary-color,#fff); background:var(--primary-color); font-size:12px; font-weight:600; box-shadow:0 1px 5px #0006; }
+        @keyframes new-photo-glow { 50% { box-shadow:0 0 0 3px var(--primary-color),0 0 20px 5px color-mix(in srgb,var(--primary-color) 75%,transparent); } }
+        @media(prefers-reduced-motion:reduce) { .import-progress-bar.indeterminate::after { animation:none; width:100%; opacity:.45; } .tile.is-new { animation:none; } }
         .photo { display:block; width:100%; height:100%; overflow:hidden; padding:0; border-radius:0; background:transparent; }
         .tile img { width:100%; height:100%; object-fit:cover; display:block; font-size:0; color:transparent; }
         .delete { position:absolute; top:8px; right:8px; display:grid; place-items:center; width:40px; height:40px; padding:8px; border-radius:50%; color:white; background:#0009; opacity:0; transition:opacity .15s ease; }
@@ -310,15 +505,16 @@ class GooglePhotosGalleryPanel extends HTMLElement {
           <div class="spacer"></div>
           <div class="actions">
             <button class="secondary" id="refresh">${this._text("refresh")}</button>
-            <button class="primary" id="import" ${this._importing ? "disabled" : ""}>${this._importing ? this._text("importing") : this._text("import")}</button>
+            <button class="primary" id="import" ${this._importing || this._isImportActive() ? "disabled" : ""}>${this._importing ? this._text("importing") : this._text("import")}</button>
           </div>
         </header>
+        ${this._importStatusMarkup()}
         ${this._error && this._reauthRequired ? `<section class="auth-error" role="alert" aria-live="assertive"><svg class="auth-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2 1 21h22L12 2zm1 14h-2v-2h2v2zm0-4h-2V8h2v4z"/></svg><div class="auth-copy"><h2>${this._text("authTitle")}</h2><p>${this._escape(this._error)}</p><a class="auth-action" href="/config/integrations/integration/google_photos_local_importer">${this._text("openIntegration")}</a></div></section>` : this._error ? `<div class="error" role="alert">${this._escape(this._error)}</div>` : ""}
         ${this._libraryPath ? `<div class="library-row"><p class="library-path">${this._text("location")}: <code>${this._escape(this._libraryPath)}</code></p>${this._hass?.user?.is_admin ? `<button class="secondary" id="delete-all" ${this._isImportActive() ? "disabled" : ""}>${this._text("clearLibrary")}</button>` : ""}</div>` : ""}
         ${this._pickerUrl ? `<p class="import-status"><a href="${this._escape(this._pickerUrl)}" target="_blank" rel="noopener">${this._text("pickerLink")}</a></p>` : ""}
         ${this._notice ? `<p class="import-status" role="status">${this._escape(this._notice)}</p>` : ""}
         <p class="count">${this._total} ${this._text("count")}</p>
-        ${this._items.length ? `<section class="grid" aria-label="${this._text("subtitle")}">${this._items.map((item, index) => `<div class="tile">${this._failedImages.has(item.url) ? `<div class="image-failed" role="status"><span>${this._text("imageError")}</span><button class="secondary retry-image" data-url="${this._escape(item.url)}">${this._text("retry")}</button></div>` : `<button class="photo" data-index="${index}" aria-label="${this._escape(item.name)}"><img data-auth-src="${this._escape(item.url)}" alt="${this._escape(item.name)}" loading="lazy"></button>`}${this._hass?.user?.is_admin ? `<button class="delete" data-path="${this._escape(item.path)}" aria-label="${this._text("delete")}" title="${this._text("delete")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z"/></svg></button>` : ""}</div>`).join("")}</section>` : this._loading ? `<div class="loading">${this._text("loading")}</div>` : `<div class="empty">${this._text("empty")}</div>`}
+        ${this._items.length ? `<section class="grid" aria-label="${this._text("subtitle")}">${this._items.map((item, index) => `<div class="tile ${this._newPaths.has(item.path) ? "is-new" : ""}">${this._newPaths.has(item.path) ? `<span class="new-badge">${this._text("newPhoto")}</span>` : ""}${this._failedImages.has(item.url) ? `<div class="image-failed" role="status"><span>${this._text("imageError")}</span><button class="secondary retry-image" data-url="${this._escape(item.url)}">${this._text("retry")}</button></div>` : `<button class="photo" data-index="${index}" aria-label="${this._escape(item.name)}"><img data-auth-src="${this._escape(item.url)}" alt="${this._escape(item.name)}" loading="lazy"></button>`}${this._hass?.user?.is_admin ? `<button class="delete" data-path="${this._escape(item.path)}" aria-label="${this._text("delete")}" title="${this._text("delete")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z"/></svg></button>` : ""}</div>`).join("")}</section>` : this._loading ? `<div class="loading">${this._text("loading")}</div>` : `<div class="empty">${this._text("empty")}</div>`}
         ${this._loading && this._items.length ? `<div class="loading">${this._text("loading")}</div>` : ""}
         ${this._items.length < this._total ? `<div class="more"><button id="more" class="secondary" ${this._loading ? "disabled" : ""}>${this._text("more")}</button></div>` : ""}
       </main>

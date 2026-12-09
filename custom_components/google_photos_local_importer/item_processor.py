@@ -165,6 +165,11 @@ class ImportItemProcessor:
             asset, inserted = await self._database.async_register_asset(
                 item, staged, final_path
             )
+            if inserted and asset.kind is MediaKind.PHOTO and asset.renderable:
+                view_path = self._storage.photo_view_path(asset)
+                self.status.new_photo_paths.add(
+                    view_path.relative_to(self._storage.root).as_posix()
+                )
             if finalized_new and asset.local_path != final_path:
                 await self._storage.async_discard(final_path)
             outcome: ItemOutcome = "imported" if inserted else "deduplicated"
