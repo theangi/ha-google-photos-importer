@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
 
 import pytest
+from homeassistant.core import ServiceRegistry
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -27,6 +28,7 @@ def release_archive(version: str, *, extra_name: str | None = None) -> bytes:
         for name in (
             "__init__.py",
             "update.py",
+            "repairs.py",
             "config_flow.py",
             "strings.json",
             "translations/en.json",
@@ -92,6 +94,54 @@ async def test_release_offered_and_installed(hass, tmp_path: Path) -> None:
         assert issue.translation_placeholders == {"version": "0.1.5"}
         assert issue.severity is ir.IssueSeverity.WARNING
         assert issue.is_persistent
+        assert issue.is_fixable
+
+
+@pytest.mark.asyncio
+async def test_restart_repair_confirms_and_starts_home_assistant_restart(hass) -> None:
+    from homeassistant.data_entry_flow import FlowResultType
+
+    from custom_components.google_photos_local_importer.repairs import (
+        RestartHomeAssistantFlow,
+        async_create_fix_flow,
+    )
+
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        update.RESTART_REQUIRED_ISSUE,
+        is_fixable=True,
+        is_persistent=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="restart_required",
+        translation_placeholders={"version": "0.1.5"},
+    )
+    flow = await async_create_fix_flow(hass, update.RESTART_REQUIRED_ISSUE, None)
+    assert isinstance(flow, RestartHomeAssistantFlow)
+    strings = json.loads((Path(update.__file__).parent / "strings.json").read_text())
+    assert (
+        strings["issues"]["restart_required"]["fix_flow"]["step"]["confirm"]["submit"]
+        == "Restart now"
+    )
+    flow.hass = hass
+    flow.handler = DOMAIN
+    flow.context = {"issue_id": update.RESTART_REQUIRED_ISSUE}
+    flow.flow_id = "restart-flow"
+    with patch.object(ServiceRegistry, "async_call", new=AsyncMock()) as async_call:
+        result = await flow.async_step_init()
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "confirm"
+        assert async_call.await_count == 0
+
+        result = await flow.async_step_confirm(user_input={})
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "restart_initiated"
+    async_call.assert_awaited_once_with("homeassistant", "restart", blocking=True)
+    assert (
+        ir.async_get(hass).async_get_issue(DOMAIN, update.RESTART_REQUIRED_ISSUE)
+        is not None
+    )
 
 
 def test_invalid_release_preserves_installed_version(tmp_path: Path) -> None:

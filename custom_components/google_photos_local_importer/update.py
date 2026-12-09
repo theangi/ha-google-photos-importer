@@ -77,6 +77,7 @@ def install_archive(data: bytes, digest: str, version: str, target: Path) -> Non
         for required in (
             "__init__.py",
             "update.py",
+            "repairs.py",
             "config_flow.py",
             "strings.json",
             "translations/en.json",
@@ -196,7 +197,7 @@ class ImporterUpdate(UpdateEntity):
                 self.hass,
                 DOMAIN,
                 RESTART_REQUIRED_ISSUE,
-                is_fixable=False,
+                is_fixable=True,
                 is_persistent=True,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key=RESTART_REQUIRED_ISSUE,
