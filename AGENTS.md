@@ -49,6 +49,12 @@
   frontend module is newer than the loaded backend, Home Assistant needs a
   restart; reloading the browser repeats the same mismatch and can loop
   indefinitely. Add regression tests for both mismatch directions.
+- Import progress counts completed media items, not bytes within the item being
+  downloaded. Keep the progress bar visibly animated while a download is active
+  even when its item percentage has not advanced, and poll the gallery during
+  both downloading and finalizing so completed items appear before the batch
+  finishes. Add regression tests for the zero-progress state and live gallery
+  refresh during downloading.
 
 ## Branch commit flow
 

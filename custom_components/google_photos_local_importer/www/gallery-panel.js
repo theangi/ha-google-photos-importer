@@ -1,5 +1,5 @@
 // Keep in sync with manifest.json; the backend serves this version to open panels.
-const PANEL_VERSION = "0.9.29";
+const PANEL_VERSION = "0.9.30";
 
 function isVersionNewer(candidate, current) {
   const parse = (version) => (
@@ -29,6 +29,7 @@ const UI_TRANSLATIONS = {
     importWaiting: "Select your photos in Google Photos and press Done. This panel will update when the import starts.",
     importListing: "Reading your selection…",
     importProgress: "Importing {current} of {total} items ({progress}%).",
+    importProgressPending: "Downloading selected media… ({current}/{total} complete)",
     importFinalizing: "Finishing the import and updating your gallery…",
     importComplete: "Import complete: {imported} imported, {existing} already present, {skipped} skipped, {failed} failed.",
     importPartial: "Import finished with errors: {imported} imported, {existing} already present, {skipped} skipped, {failed} failed.",
@@ -73,6 +74,7 @@ const UI_TRANSLATIONS = {
     importWaiting: "Seleziona le foto in Google Photos e premi Fine. Questo pannello si aggiornerà quando inizierà l'importazione.",
     importListing: "Lettura della selezione…",
     importProgress: "Importazione di {current} su {total} elementi ({progress}%).",
+    importProgressPending: "Download in corso… ({current}/{total} completati)",
     importFinalizing: "Completamento dell'importazione e aggiornamento della galleria…",
     importComplete: "Importazione completata: {imported} importate, {existing} già presenti, {skipped} ignorate, {failed} non riuscite.",
     importPartial: "Importazione terminata con errori: {imported} importate, {existing} già presenti, {skipped} ignorate, {failed} non riuscite.",
@@ -280,7 +282,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
   }
 
   _needsGalleryRefresh(state) {
-    return state === "finalizing";
+    return ["downloading", "finalizing"].includes(state);
   }
 
   _startGalleryRefresh() {
@@ -362,7 +364,10 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     if (status.state === "waiting_for_selection") message = this._text("importWaiting");
     if (status.state === "listing") message = this._text("importListing");
     if (status.state === "downloading") {
-      message = this._text("importProgress")
+      const messageKey = Number(attributes.progress) > 0
+        ? "importProgress"
+        : "importProgressPending";
+      message = this._text(messageKey)
         .replace("{current}", attributes.current ?? 0)
         .replace("{total}", attributes.total ?? 0)
         .replace("{progress}", attributes.progress ?? 0);
@@ -378,8 +383,11 @@ class GooglePhotosGalleryPanel extends HTMLElement {
     }
     const active = this._isImportStateActive(status.state);
     const progress = Number(attributes.progress) || 0;
+    const boundedProgress = Math.min(100, Math.max(0, progress));
     const bar = status.state === "downloading"
-      ? `<progress class="import-progress-bar" max="100" value="${Math.min(100, Math.max(0, progress))}" aria-label="${this._escape(message)}"></progress>`
+      ? boundedProgress === 0
+        ? `<div class="import-progress-bar indeterminate" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="${this._escape(message)}"></div>`
+        : `<div class="import-progress-bar determinate" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${boundedProgress}" style="--progress:${boundedProgress}%" aria-label="${this._escape(message)}"></div>`
       : active ? `<div class="import-progress-bar indeterminate" role="progressbar" aria-label="${this._escape(message)}"></div>` : "";
     return `<section class="import-progress" role="status" aria-live="polite"><span class="import-progress-message">${this._escape(message)}</span>${bar}</section>`;
   }
@@ -461,10 +469,12 @@ class GooglePhotosGalleryPanel extends HTMLElement {
         .count { color:var(--secondary-text-color); margin:0 0 12px; }
         .import-progress { display:grid; gap:9px; margin:0 0 18px; padding:14px 16px; border:1px solid var(--divider-color); border-radius:12px; background:var(--card-background-color); }
         .import-progress-message { line-height:1.45; }
-        .import-progress-bar { display:block; width:100%; height:8px; overflow:hidden; border:0; border-radius:8px; accent-color:var(--primary-color); }
+        .import-progress-bar { position:relative; display:block; width:100%; height:8px; overflow:hidden; border:0; border-radius:8px; background:var(--divider-color); }
         .import-progress-bar.indeterminate { position:relative; background:var(--divider-color); }
         .import-progress-bar.indeterminate::after { position:absolute; inset:0 auto 0 0; width:38%; border-radius:inherit; background:var(--primary-color); content:""; animation:import-progress-slide 1.4s ease-in-out infinite alternate; }
+        .import-progress-bar.determinate::before { position:absolute; inset:0 auto 0 0; width:var(--progress); border-radius:inherit; background:linear-gradient(110deg,var(--primary-color) 20%,color-mix(in srgb,var(--primary-color) 72%,white) 50%,var(--primary-color) 80%); background-size:200% 100%; content:""; animation:import-progress-shimmer 1.6s linear infinite; }
         @keyframes import-progress-slide { from { transform:translateX(0); } to { transform:translateX(165%); } }
+        @keyframes import-progress-shimmer { to { background-position:-200% 0; } }
         .library-path { color:var(--secondary-text-color); margin:-4px 0 16px; overflow-wrap:anywhere; }
         .library-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
         .image-failed { display:flex; height:100%; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:12px; text-align:center; color:var(--secondary-text-color); }
@@ -482,7 +492,7 @@ class GooglePhotosGalleryPanel extends HTMLElement {
         .tile.is-new { animation:new-photo-glow 1.2s ease-in-out 2; }
         .new-badge { position:absolute; z-index:1; top:9px; left:9px; padding:4px 8px; border-radius:999px; color:var(--text-primary-color,#fff); background:var(--primary-color); font-size:12px; font-weight:600; box-shadow:0 1px 5px #0006; }
         @keyframes new-photo-glow { 50% { box-shadow:0 0 0 3px var(--primary-color),0 0 20px 5px color-mix(in srgb,var(--primary-color) 75%,transparent); } }
-        @media(prefers-reduced-motion:reduce) { .import-progress-bar.indeterminate::after { animation:none; width:100%; opacity:.45; } .tile.is-new { animation:none; } }
+        @media(prefers-reduced-motion:reduce) { .import-progress-bar.indeterminate::after { animation:none; width:100%; opacity:.45; } .import-progress-bar.determinate::before { animation:none; } .tile.is-new { animation:none; } }
         .photo { display:block; width:100%; height:100%; overflow:hidden; padding:0; border-radius:0; background:transparent; }
         .tile img { width:100%; height:100%; object-fit:cover; display:block; font-size:0; color:transparent; }
         .delete { position:absolute; top:8px; right:8px; display:grid; place-items:center; width:40px; height:40px; padding:8px; border-radius:50%; color:white; background:#0009; opacity:0; transition:opacity .15s ease; }
