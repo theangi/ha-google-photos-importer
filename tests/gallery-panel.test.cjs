@@ -70,7 +70,7 @@ test("Older loaded Home Assistant version does not reload the gallery", async ()
 
 test("Gallery reloads when Home Assistant has a newer panel version", async () => {
   pageReloads = 0;
-  const panel = makePanel(async () => ({ version: "0.9.30" }));
+  const panel = makePanel(async () => ({ version: "0.9.31" }));
   panel.isConnected = true;
 
   await panel._checkForVersionChange();
@@ -175,11 +175,39 @@ test("Import status renders a live localized progress bar", () => {
   const markup = panel._importStatusMarkup();
 
   assert.match(markup, /Importazione di 3 su 8 elementi \(37\.5%\)/);
-  assert.match(markup, /<progress[^>]+value="37\.5"/);
+  assert.match(markup, /class="import-progress-bar determinate"/);
+  assert.match(markup, /aria-valuenow="37\.5"/);
+  assert.match(markup, /style="--progress:37\.5%"/);
   assert.match(markup, /aria-live="polite"/);
 });
 
-test("Gallery polling discovers and marks newly imported photos", async () => {
+test("Zero item progress shows activity animation instead of a stalled bar", () => {
+  const panel = makePanel(async () => {}, "downloading");
+  panel._hass.states["sensor.google_photos_import_status"].attributes = {
+    current: 0,
+    total: 1,
+    progress: 0,
+  };
+  panel._importState = "downloading";
+  panel._hass.language = "it-IT";
+
+  const markup = panel._importStatusMarkup();
+
+  assert.match(markup, /Download in corso… \(0\/1 completati\)/);
+  assert.match(markup, /class="import-progress-bar indeterminate"/);
+  assert.doesNotMatch(markup, /<progress/);
+
+  panel.shadowRoot = {
+    innerHTML: "",
+    getElementById: () => null,
+    querySelectorAll: () => [],
+  };
+  Panel.prototype._render.call(panel);
+
+  assert.match(panel.shadowRoot.innerHTML, /animation:import-progress-slide/);
+});
+
+test("Gallery polling discovers new photos while selected items are downloading", async () => {
   const panel = makePanel(async () => ({
     items: [{ path: "photos/old.jpg", name: "old.jpg", url: "/media/old.jpg", position: 0 }],
     new_items: [{ path: "photos/new.jpg", name: "new.jpg", url: "/media/new.jpg", position: 99 }],
@@ -187,7 +215,7 @@ test("Gallery polling discovers and marks newly imported photos", async () => {
     library_path: "photos",
   }));
   panel._loaded = true;
-  panel._importState = "finalizing";
+  panel._importState = "downloading";
   panel._items = [
     { path: "photos/old.jpg", name: "old.jpg", url: "/media/old.jpg", position: 0 },
   ];
@@ -202,6 +230,29 @@ test("Gallery polling discovers and marks newly imported photos", async () => {
   ]);
   assert.equal(panel._offset, 0);
   assert.deepEqual([...panel._importAddedPaths], ["photos/new.jpg"]);
+});
+
+test("Gallery refresh polling runs during downloading and finalizing", () => {
+  const panel = makePanel(async () => ({}), "downloading");
+  panel.isConnected = true;
+  panel._loaded = true;
+  panel._importState = "listing";
+  let intervalMs = null;
+  const originalSetInterval = window.setInterval;
+  window.setInterval = (_callback, delay) => {
+    intervalMs = delay;
+    return 99;
+  };
+
+  try {
+    panel._syncImportStatus();
+    assert.equal(panel._needsGalleryRefresh("downloading"), true);
+    assert.equal(panel._needsGalleryRefresh("finalizing"), true);
+    assert.equal(intervalMs, 4500);
+  } finally {
+    panel._stopGalleryRefresh();
+    window.setInterval = originalSetInterval;
+  }
 });
 
 test("Completed import marks discovered photos as new and reports the summary", async () => {
