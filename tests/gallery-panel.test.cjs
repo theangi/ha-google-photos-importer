@@ -26,6 +26,14 @@ global.window = {
   confirm() {
     return true;
   },
+  setInterval() {
+    return 1;
+  },
+  clearInterval() {},
+  setTimeout() {
+    return 2;
+  },
+  clearTimeout() {},
 };
 
 require("../custom_components/google_photos_local_importer/www/gallery-panel.js");
@@ -114,6 +122,98 @@ test("Import opens the returned Picker URL", async () => {
 
   assert.equal(panel._pickerUrl, "https://photos.google.com/picker/session");
   assert.equal(panel._error, "");
+});
+
+test("Import status renders a live localized progress bar", () => {
+  const panel = makePanel(async () => {}, "downloading");
+  panel._hass.states["sensor.google_photos_import_status"].attributes = {
+    current: 3,
+    total: 8,
+    progress: 37.5,
+  };
+  panel._importState = "downloading";
+  panel._hass.language = "it-IT";
+
+  const markup = panel._importStatusMarkup();
+
+  assert.match(markup, /Importazione di 3 su 8 elementi \(37\.5%\)/);
+  assert.match(markup, /<progress[^>]+value="37\.5"/);
+  assert.match(markup, /aria-live="polite"/);
+});
+
+test("Gallery polling discovers and marks newly imported photos", async () => {
+  const panel = makePanel(async () => ({
+    items: [{ path: "photos/old.jpg", name: "old.jpg", url: "/media/old.jpg", position: 0 }],
+    new_items: [{ path: "photos/new.jpg", name: "new.jpg", url: "/media/new.jpg", position: 99 }],
+    total: 100,
+    library_path: "photos",
+  }));
+  panel._loaded = true;
+  panel._importState = "finalizing";
+  panel._items = [
+    { path: "photos/old.jpg", name: "old.jpg", url: "/media/old.jpg", position: 0 },
+  ];
+  panel._preImportPaths = new Set(["photos/old.jpg"]);
+  panel._render = () => {};
+
+  await panel._refreshGalleryDuringImport();
+
+  assert.deepEqual(panel._items.map((item) => item.path), [
+    "photos/old.jpg",
+    "photos/new.jpg",
+  ]);
+  assert.equal(panel._offset, 0);
+  assert.deepEqual([...panel._importAddedPaths], ["photos/new.jpg"]);
+});
+
+test("Completed import marks discovered photos as new and reports the summary", async () => {
+  const panel = makePanel(async () => ({
+    items: [],
+    new_items: [{ path: "photos/new.jpg", name: "new.jpg", url: "/media/new.jpg", position: 99 }],
+    total: 100,
+  }), "completed");
+  panel.isConnected = true;
+  panel._loaded = true;
+  panel._importState = "finalizing";
+  panel._preImportPaths = new Set();
+  panel._importAddedPaths = new Set(["photos/new.jpg"]);
+  panel._render = () => {};
+  panel._hass.states["sensor.google_photos_import_status"].attributes = {
+    last_imported: 1,
+    last_already_present: 0,
+    last_skipped: 0,
+    last_failed: 0,
+  };
+
+  panel._syncImportStatus();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(panel._newPaths.has("photos/new.jpg"), true);
+  assert.match(panel._importStatusMarkup(), /Import complete: 1 imported/);
+  panel._items = [{ path: "photos/new.jpg", name: "new.jpg", url: "/media/new.jpg" }];
+  panel.shadowRoot = {
+    innerHTML: "",
+    getElementById: () => null,
+    querySelectorAll: () => [],
+  };
+  Panel.prototype._render.call(panel);
+  assert.match(panel.shadowRoot.innerHTML, /class="new-badge">New<\/span>/);
+});
+
+test("Opening the gallery later does not replay the temporary new-photo highlight", async () => {
+  const panel = makePanel(async () => ({
+    items: [{ path: "photos/new.jpg", name: "new.jpg", url: "/media/new.jpg", position: 0 }],
+    new_items: [{ path: "photos/new.jpg", name: "new.jpg", url: "/media/new.jpg", position: 0 }],
+    total: 1,
+  }), "completed");
+  panel.isConnected = true;
+  panel._loaded = true;
+  panel._render = () => {};
+
+  panel._syncImportStatus();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(panel._newPaths.size, 0);
 });
 
 test("Deleting a photo does nothing when confirmation is cancelled", async () => {
