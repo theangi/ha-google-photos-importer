@@ -96,7 +96,18 @@
   "issues": {
     "restart_required": {
       "title": "Restart Home Assistant",
-      "description": "Google Photos Local Importer {version} has been installed. Restart Home Assistant to load the updated integration."
+      "fix_flow": {
+        "abort": {
+          "restart_initiated": "Home Assistant is restarting now."
+        },
+        "step": {
+          "confirm": {
+            "title": "Restart Home Assistant now?",
+            "description": "Google Photos Local Importer {version} has been installed. Home Assistant will check its configuration before restarting. Running automations and scripts will be interrupted.",
+            "submit": "Restart now"
+          }
+        }
+      }
     }
   }
 }
